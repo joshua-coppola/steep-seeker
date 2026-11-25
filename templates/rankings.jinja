@@ -11,6 +11,11 @@ Mountain Rankings - Find the Easiest and Hardest Resorts in the USA
 {% endblock pagehead %}
 
 {% block content %}
+{# a mountain's checkbox for the compare form below #}
+{% macro compare_box(mountain) -%}
+{%- set label = mountain.name ~ ', ' ~ mountain.state.value -%}
+<input type="checkbox" class="compare-check" name="m" value="{{ label }}" aria-label="Compare {{ label }}" />
+{%- endmacro %}
 {# on phones one toggle folds away both the filters and the explanation #}
 {{ filters.sidebar("Mountain Rankings", 107, toggle_label="Filters & Info", also_controls="ranking-info") }}
 
@@ -79,11 +84,22 @@ Mountain Rankings - Find the Easiest and Hardest Resorts in the USA
 
     {# more than 25 results get an ad in the middle, more than 50 one every 50 #}
     {% set inline_ads = inline_ad_slots(mountains|length, 26, 50, 50) %}
+    {# ticking mountains and submitting sends them to /compare as its ?m=
+       "Name, ST" params, so it works without JS; rankings.js caps the
+       picks at two and keeps the button's count current. The bar floats
+       below the nav while the list scrolls (sticky within this form) #}
+    <form id="compare-form" class="compare-form" action="{{ url_for('web.compare') }}" method="get">
+    {% if mountains %}
+    <div class="compare-bar">
+        <span class="compare-hint" id="compare-hint">Tick two mountains to compare them</span>
+        <button type="submit" class="button-cta" id="compare-button">Compare</button>
+    </div>
+    {% endif %}
     <div class="rankings">
         {% for mountain in mountains %}
         {% if sort == "difficulty" %}
         {% set bar_color = trail_color(mountain.difficulty) %}
-        <p>{{loop.index}}.
+        <p>{{ compare_box(mountain) }}{{loop.index}}.
             <a href="/interactive-map/{{mountain.state.value}}/{{mountain.name}}"
                 title="Difficulty: {{mountain.difficulty}}">
                 {{mountain.name}}, {{mountain.state.value}}</a>
@@ -99,7 +115,7 @@ Mountain Rankings - Find the Easiest and Hardest Resorts in the USA
         </span></div>
         {% endif %}
         {% if sort == "beginner" %}
-        <p>{{loop.index}}.
+        <p>{{ compare_box(mountain) }}{{loop.index}}.
             <a href="/interactive-map/{{mountain.state.value}}/{{mountain.name}}"
                 title="Beginner Friendliness: {{mountain.beginner_friendliness}}">
                 {{mountain.name}}, {{mountain.state.value}}</a>
@@ -118,6 +134,7 @@ Mountain Rankings - Find the Easiest and Hardest Resorts in the USA
         {% endif %}
         {% endfor %}
     </div>
+    </form>
     {% if not mountains %}
     <p class="detail">No mountains match these filters.</p>
     {% endif %}
@@ -145,4 +162,5 @@ Mountain Rankings - Find the Easiest and Hardest Resorts in the USA
 
 {% block postbody %}
 {{ filters.script() }}
+<script src="{{ asset_url('/rankings.js') }}"></script>
 {% endblock postbody %}

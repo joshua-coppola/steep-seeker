@@ -206,9 +206,15 @@ main {
     text-decoration: none;
 }
 
+/* twice the search page's size, shrinking with its column on windows too
+   narrow for that; height follows the img's 125x100 width/height
+   attributes, so it stays 5:4 at any width */
 .compare-stats .thumbnail {
-    width: 125px;
-    height: 100px;
+    width: 100%;
+    max-width: 250px;
+    height: auto;
+    object-fit: contain;
+    object-position: left bottom;
 }
 
 .mountain-location {
@@ -247,6 +253,11 @@ main {
 
 .compare-table .pass {
     display: block;
+}
+
+/* a little air between a mountain's passes when it has several */
+.compare-table .pass + .pass {
+    margin-top: 6px;
 }
 
 /* exactly one line height (1lh), as in trail_rankings.css, so it sits in
@@ -347,10 +358,11 @@ main {
         margin-left: 0;
     }
 
-    /* fit within the column but never taller than on desktop: a portrait
-       map at the column's full width would be several times taller */
+    /* fit within the column but no taller than the search page's: a
+       portrait map at the column's full width would be several times taller */
     .compare-stats .thumbnail {
         width: 100%;
+        max-width: none;
         height: 100px;
         object-fit: contain;
         object-position: left bottom;

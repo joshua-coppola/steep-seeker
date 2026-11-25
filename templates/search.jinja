@@ -95,7 +95,8 @@ Search Ski Resorts
             <p class="copy">
                 {{mountain.state.value}} — {{mountain.trail_count}} Trails — {{mountain.vertical}}' Vertical
             </p>
-            <a class="map-link" href="/interactive-map/{{mountain.state.value}}/{{mountain.name}}">View map</a>
+            {# opens /compare's picker with this mountain already in the first box #}
+            <a class="button-cta2 compare-link" href="{{ url_for('web.compare', m=mountain.name ~ ', ' ~ mountain.state.value) }}">Compare</a>
         </li>
         {% if loop.index in inline_ads %}
         <li class="result-ad"><div id="ezoic-pub-ad-placeholder-{{ inline_ads[loop.index] }}"></div></li>
