@@ -1,3 +1,4 @@
+import os
 import random
 from dataclasses import asdict, dataclass
 from math import atan2, degrees
@@ -29,6 +30,7 @@ from core.support.utils import (
     DIFFICULTY_CONSTANTS,
     MAP_SIMPLIFY_TOLERANCE,
     PITCH_WINDOW_LABELS,
+    SHARE_IMAGE_SIZE,
     beginner_color,
     build_elevation_profile,
     difficulty_distribution,
@@ -52,16 +54,65 @@ def _absolute_url(endpoint: str, **values) -> str:
     return SITE_URL + url_for(endpoint, **values)
 
 
+@dataclass
+class ShareImage:
+    """
+    A page's og:image (the picture in its link-preview card), for
+    base.jinja's Open Graph/Twitter tags. `card` is the twitter:card type:
+    summary_large_image for a wide image, summary for a square one.
+    """
+
+    url: str
+    width: int
+    height: int
+    alt: str
+    card: str
+
+
+def _logo_share_image() -> ShareImage:
+    # every page that isn't about one mountain
+    return ShareImage(
+        url=_absolute_url("static", filename="logo_large.png"),
+        width=512,
+        height=512,
+        alt="Steep Seeker logo",
+        card="summary",
+    )
+
+
+def _mountain_share_image(mountain: Mountain) -> ShareImage:
+    """
+    The mountain's map as rendered by maps.create_share_image, or the logo
+    while that hasn't been generated yet (a resort not re-rendered since
+    share images were added), so the tag never points at a 404.
+    """
+    filename = f"share/{mountain.state.value}/{mountain.name}.png"
+    if not os.path.exists(os.path.join(current_app.static_folder, filename)):
+        return _logo_share_image()
+    width, height = SHARE_IMAGE_SIZE
+    return ShareImage(
+        url=_absolute_url("static", filename=filename),
+        width=width,
+        height=height,
+        alt=f"{mountain.name} trail map",
+        card="summary_large_image",
+    )
+
+
 @web.app_context_processor
-def inject_canonical_url():
-    # base.jinja's <link rel="canonical">: the page's own URL minus its query
-    # string, so filter/sort/pagination variants (and the nav's
-    # ?region=usa links) all consolidate onto the bare page, which renders
-    # the same defaults. A view can pass its own canonical_url to
-    # render_template (it wins over this), or None to emit no tag at all
+def inject_page_meta():
+    # canonical_url is base.jinja's <link rel="canonical"> (and og:url): the
+    # page's own URL minus its query string, so filter/sort/pagination
+    # variants (and the nav's ?region=usa links) all consolidate onto the
+    # bare page, which renders the same defaults. A view can pass its own
+    # canonical_url or share_image to render_template (it wins over these),
+    # or canonical_url=None to emit no canonical tag at all
     if not has_request_context() or request.endpoint is None:
-        return {"canonical_url": None}
-    return {"canonical_url": _absolute_url(request.endpoint, **request.view_args)}
+        return {"canonical_url": None, "share_image": None}
+    return {
+        "canonical_url": _absolute_url(request.endpoint, **request.view_args),
+        "share_image": _logo_share_image(),
+    }
 
 
 @web.app_template_global()
@@ -916,6 +967,7 @@ def static_map(state, name):
         lifts=lifts,
         weather_modifier=round_degrees(_weather_modifier(trails)),
         description=_map_description(mountain, trails),
+        share_image=_mountain_share_image(mountain),
         # the interactive map is the one every internal link points to, and
         # the two pages share the same sidebar text, so it's canonical
         canonical_url=_absolute_url(
@@ -983,6 +1035,7 @@ def interactive_map(state, name):
         debug_mode=debug_mode,
         weather_modifier=round_degrees(_weather_modifier(trails)),
         description=_map_description(mountain, trails),
+        share_image=_mountain_share_image(mountain),
     )
 
 

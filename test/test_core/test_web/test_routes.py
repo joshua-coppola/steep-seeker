@@ -825,6 +825,47 @@ def test_map_pages_describe_the_mountain(mapped_client, path):
     assert "with the hardest run, Area Trail, rated Advanced." in body
 
 
+def test_pages_default_to_logo_share_image(client):
+    body = client.get("/about").data.decode()
+
+    assert '<meta property="og:title" content="About Steep Seeker">' in body
+    assert '<meta property="og:url" content="https://steepseeker.com/about">' in body
+    assert (
+        '<meta property="og:image" content="https://steepseeker.com/logo_large.png">'
+    ) in body
+    assert '<meta name="twitter:card" content="summary">' in body
+
+
+@pytest.mark.parametrize(
+    "path", ["/map/VT/TestMountain", "/interactive-map/VT/TestMountain"]
+)
+def test_map_pages_use_the_mountains_share_image(mapped_client, tmp_path, path):
+    mapped_client.application.static_folder = str(tmp_path)
+    (tmp_path / "share" / "VT").mkdir(parents=True)
+    (tmp_path / "share" / "VT" / "TestMountain.png").write_bytes(b"")
+
+    body = mapped_client.get(path).data.decode()
+
+    assert (
+        '<meta property="og:image" '
+        'content="https://steepseeker.com/share/VT/TestMountain.png">'
+    ) in body
+    assert '<meta property="og:image:width" content="1200">' in body
+    assert '<meta name="twitter:card" content="summary_large_image">' in body
+    assert '<meta property="og:title" content="TestMountain - ' in body
+    assert '<meta property="og:description" content="TestMountain, VT trail map' in body
+
+
+def test_map_page_falls_back_to_logo_before_share_image_exists(mapped_client, tmp_path):
+    mapped_client.application.static_folder = str(tmp_path)
+
+    body = mapped_client.get("/interactive-map/VT/TestMountain").data.decode()
+
+    assert (
+        '<meta property="og:image" content="https://steepseeker.com/logo_large.png">'
+    ) in body
+
+
 def test_map_sidebar_shows_difficulty_distribution(mapped_client):
     # Line Trail (25.0) is intermediate and Area Trail (30.0) advanced
     body = mapped_client.get("/map/VT/TestMountain").data.decode()
