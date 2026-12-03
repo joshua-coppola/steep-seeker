@@ -133,6 +133,20 @@ def trail_color(difficulty: float) -> str:
     return "gold"
 
 
+def difficulty_distribution(trails) -> dict[str, int]:
+    """
+    Counts trails per trail_color tier, keyed by color in tier order
+    (green through gold, every tier present even when empty), for the map
+    sidebar's difficulty chart. Unrated trails (difficulty None) are skipped.
+    """
+    counts = dict.fromkeys(("green", "royalblue", "black", "red", "gold"), 0)
+    for trail in trails:
+        if trail.difficulty is not None:
+            counts[trail_color(trail.difficulty)] += 1
+
+    return counts
+
+
 def display_beginner_friendliness(beginner_friendliness: float | None) -> float | None:
     """
     Flips Mountain.beginner_friendliness as stored (the raw weighted average
@@ -242,6 +256,12 @@ MAP_SIMPLIFY_TOLERANCE = 0.000005
 # ~11m at mid-latitudes -- coarser, for the label-free thumbnail, which
 # only ever renders small
 THUMBNAIL_SIMPLIFY_TOLERANCE = 0.0001
+
+# (width, height) in pixels of maps.create_share_image's PNG: the 1.91:1 size
+# Facebook/X/Slack/iMessage etc. show as a large link-preview card. Here
+# rather than in maps.py so routes.py's og:image tags can declare it without
+# the public site importing matplotlib
+SHARE_IMAGE_SIZE = (1200, 630)
 
 
 def simplify_geometry(

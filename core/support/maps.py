@@ -1,6 +1,7 @@
 """
-Renders a mountain's trails and lifts to an SVG map (create_map) and a
-label-free SVG thumbnail (create_thumbnail), colored by trail difficulty.
+Renders a mountain's trails and lifts to an SVG map (create_map), a
+label-free SVG thumbnail (create_thumbnail), and a PNG link-preview image
+(create_share_image), colored by trail difficulty.
 Operates entirely on an already-loaded core.support.mountain.Mountain
 """
 
@@ -16,6 +17,7 @@ from shapely import get_coordinates
 from core.support.mountain import Mountain
 from core.support.utils import (
     MAP_SIMPLIFY_TOLERANCE,
+    SHARE_IMAGE_SIZE,
     THUMBNAIL_SIMPLIFY_TOLERANCE,
     meters_to_feet,
     simplify_geometry,
@@ -361,16 +363,16 @@ def _hide_axes() -> None:
     plt.yticks([])
 
 
-def _save_map_svg(mountain: Mountain, output_dir: str) -> None:
+def _save_map(mountain: Mountain, output_dir: str, file_format: str = "svg") -> None:
     """
-    Writes the current figure to <output_dir>/<state>/<name>.svg (creating
-    the state dir if needed) and closes it. Shared tail of create_map and
-    create_thumbnail.
+    Writes the current figure to <output_dir>/<state>/<name>.<file_format>
+    (creating the state dir if needed) and closes it. Shared tail of
+    create_map, create_thumbnail and create_share_image.
     """
     state_dir = f"{output_dir}/{mountain.state.value}"
     if not exists(state_dir):
         makedirs(state_dir)
-    plt.savefig(f"{state_dir}/{mountain.name}.svg", format="svg")
+    plt.savefig(f"{state_dir}/{mountain.name}.{file_format}", format=file_format)
     plt.close()
 
 
@@ -434,7 +436,7 @@ def create_map(
         simplify_tolerance=MAP_SIMPLIFY_TOLERANCE,
     )
 
-    _save_map_svg(mountain, output_dir)
+    _save_map(mountain, output_dir)
 
 
 def create_thumbnail(mountain: Mountain, output_dir: str = "static/thumbnails") -> None:
@@ -455,4 +457,64 @@ def create_thumbnail(mountain: Mountain, output_dir: str = "static/thumbnails") 
         mountain, with_labels=False, simplify_tolerance=THUMBNAIL_SIMPLIFY_TOLERANCE
     )
 
-    _save_map_svg(mountain, output_dir)
+    _save_map(mountain, output_dir)
+
+
+_SHARE_IMAGE_DPI = 100
+
+
+def create_share_image(mountain: Mountain, output_dir: str = "static/share") -> None:
+    """
+    Renders the map pages' og:image: a SHARE_IMAGE_SIZE PNG (link-preview
+    crawlers don't accept SVG) with the resort's name and state across the
+    top, its label-free map fitted below at the map's true aspect ratio,
+    and the site's name at the bottom.
+    """
+    width_in, height_in = (pixels / _SHARE_IMAGE_DPI for pixels in SHARE_IMAGE_SIZE)
+    fig = plt.figure(
+        figsize=(width_in, height_in), dpi=_SHARE_IMAGE_DPI, facecolor="white"
+    )
+
+    fig.text(
+        0.5,
+        0.95,
+        f"{mountain.name}, {mountain.state.value}",
+        fontsize=34,
+        fontweight="bold",
+        ha="center",
+        va="top",
+    )
+    fig.text(
+        0.5,
+        0.03,
+        "steepseeker.com",
+        fontsize=16,
+        color="grey",
+        ha="center",
+        va="bottom",
+    )
+
+    # the box between the title and footer the map fits inside, as figure
+    # fractions; the map keeps the same width:height ratio create_map gives
+    # it, so it isn't stretched to fill the box
+    box_left, box_bottom, box_width, box_height = 0.03, 0.1, 0.94, 0.72
+    dimensions = _find_map_size(mountain)
+    aspect = dimensions["x_length"] / dimensions["y_length"]
+    map_width_in = min(box_width * width_in, box_height * height_in * aspect)
+    map_height_in = map_width_in / aspect
+    map_width, map_height = map_width_in / width_in, map_height_in / height_in
+    plt.axes(
+        (
+            box_left + (box_width - map_width) / 2,
+            box_bottom + (box_height - map_height) / 2,
+            map_width,
+            map_height,
+        )
+    )
+    _hide_axes()
+
+    _populate_map(
+        mountain, with_labels=False, simplify_tolerance=MAP_SIMPLIFY_TOLERANCE
+    )
+
+    _save_map(mountain, output_dir, file_format="png")

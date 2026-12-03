@@ -3,6 +3,7 @@ import re
 
 import matplotlib.pyplot as plt
 import pytest
+from PIL import Image
 from shapely import LineString, Point, Polygon
 
 from core.datamodels.state import State
@@ -11,13 +12,15 @@ from core.support.maps import (
     _find_map_size,
     _get_label_placement,
     _populate_map,
-    _save_map_svg,
+    _save_map,
     _trail_color,
     create_map,
+    create_share_image,
     create_thumbnail,
 )
 from core.support.mountain import Mountain
 from core.support.trail import Trail
+from core.support.utils import SHARE_IMAGE_SIZE
 
 
 @pytest.fixture
@@ -182,11 +185,11 @@ class TestCreateMap:
         _populate_map(
             mountain, with_labels=False, simplify_tolerance=MAP_SIMPLIFY_TOLERANCE
         )
-        _save_map_svg(mountain, str(tmp_path / "simplified"))
+        _save_map(mountain, str(tmp_path / "simplified"))
 
         plt.subplots()
         _populate_map(mountain, with_labels=False, simplify_tolerance=None)
-        _save_map_svg(mountain, str(tmp_path / "unsimplified"))
+        _save_map(mountain, str(tmp_path / "unsimplified"))
 
         simplified_svg = (
             tmp_path / "simplified" / mountain.state.value / f"{mountain.name}.svg"
@@ -215,13 +218,13 @@ class TestCreateMap:
 
         plt.subplots()
         _populate_map(mountain, with_labels=True, simplify_tolerance=None)
-        _save_map_svg(mountain, str(tmp_path / "unsimplified"))
+        _save_map(mountain, str(tmp_path / "unsimplified"))
 
         plt.subplots()
         _populate_map(
             mountain, with_labels=True, simplify_tolerance=MAP_SIMPLIFY_TOLERANCE
         )
-        _save_map_svg(mountain, str(tmp_path / "simplified"))
+        _save_map(mountain, str(tmp_path / "simplified"))
 
         unsimplified_svg = (
             tmp_path / "unsimplified" / mountain.state.value / f"{mountain.name}.svg"
@@ -245,6 +248,17 @@ class TestCreateThumbnail:
         output_file = tmp_path / mountain.state.value / f"{mountain.name}.svg"
         assert output_file.exists()
         assert output_file.read_text().startswith("<?xml")
+
+    def test_create_share_image_writes_png_at_share_size(
+        self, mountain_factory, tmp_path
+    ):
+        mountain = mountain_factory()
+        create_share_image(mountain, output_dir=str(tmp_path))
+
+        output_file = tmp_path / mountain.state.value / f"{mountain.name}.png"
+        with Image.open(output_file) as image:
+            assert image.format == "PNG"
+            assert image.size == SHARE_IMAGE_SIZE
 
     def test_create_thumbnail_simplifies_dense_geometry(
         self, mountain_factory, trail_factory, tmp_path

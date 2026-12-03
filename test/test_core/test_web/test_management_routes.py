@@ -16,6 +16,22 @@ from core.web.management_app import create_management_app
 from test.test_core.conftest import FakeElevation, FakeWeather
 
 
+@pytest.fixture(autouse=True)
+def share_images(monkeypatch):
+    """
+    Stubs out create_share_image for every test here (it would otherwise
+    write real PNGs under the repo's static/share), recording the name of
+    each mountain it was called for.
+    """
+    calls = []
+    monkeypatch.setattr(
+        management_routes,
+        "create_share_image",
+        lambda mountain, *a, **k: calls.append(mountain.name),
+    )
+    return calls
+
+
 @pytest.fixture
 def management_client(db_path):
     app = create_management_app(db_path=db_path)
@@ -131,7 +147,7 @@ def test_management_bulk_operations_recalibrate_reports_summary(
 
 
 def test_management_bulk_operations_refresh_all_runs_stats_refresh_on_every_resort(
-    management_client, db_path, refresh_setup, mountain_factory
+    management_client, db_path, refresh_setup, mountain_factory, share_images
 ):
     # a second resort with no matching OSM file -- its stats_refresh should
     # silently no-op (same as the single-resort page does for a missing
@@ -153,6 +169,8 @@ def test_management_bulk_operations_refresh_all_runs_stats_refresh_on_every_reso
     bolton = Mountain.from_name("Bolton Valley", State.VERMONT, db_path)
     assert len(bolton.trails) == 140  # 151 raw ways, 11 fold into 7 multi_route trails
     assert refresh_setup["calls"]["create_map"] == 1
+    # re-rendered alongside the map, since it shows the same trails
+    assert share_images == ["Bolton Valley"]
 
 
 def test_management_bulk_operations_refresh_all_reports_failures_and_continues(
@@ -383,7 +401,7 @@ def test_management_edit_resort_updates_url(
 
 
 def test_management_edit_resort_renames_mountain_and_files(
-    management_client, db_path, mountain_factory, tmp_path, monkeypatch
+    management_client, db_path, mountain_factory, tmp_path, monkeypatch, share_images
 ):
     monkeypatch.setattr(management_routes, "create_map", lambda *a, **k: None)
 
@@ -398,6 +416,9 @@ def test_management_edit_resort_renames_mountain_and_files(
     thumbnails_dir = tmp_path / "static" / "thumbnails" / "VT"
     thumbnails_dir.mkdir(parents=True)
     (thumbnails_dir / "Bolton Valley.svg").write_text("")
+    share_dir = tmp_path / "static" / "share" / "VT"
+    share_dir.mkdir(parents=True)
+    (share_dir / "Bolton Valley.png").write_text("")
 
     mountain_factory(mountain_id="1", name="Bolton Valley", state=State.VERMONT).to_db(
         db_path
@@ -407,6 +428,10 @@ def test_management_edit_resort_renames_mountain_and_files(
         "/management-edit-resort",
         query_string={"q": "Bolton Valley, VT", "rename": "Bolton Valley Resort"},
     )
+
+    # the share image shows the name, so it's re-rendered, not moved
+    assert not (share_dir / "Bolton Valley.png").exists()
+    assert share_images == ["Bolton Valley Resort"]
 
     assert response.status_code == 200
     renamed = Mountain.from_name("Bolton Valley Resort", State.VERMONT, db_path)
@@ -1124,6 +1149,9 @@ def test_management_edit_resort_deletes_resort(
     thumbnails_dir = tmp_path / "static" / "thumbnails" / "VT"
     thumbnails_dir.mkdir(parents=True)
     (thumbnails_dir / "Bolton Valley.svg").write_text("")
+    share_dir = tmp_path / "static" / "share" / "VT"
+    share_dir.mkdir(parents=True)
+    (share_dir / "Bolton Valley.png").write_text("")
 
     trail = trail_factory(trail_id="w42", mountain_id="1")
     mountain_factory(
@@ -1144,6 +1172,7 @@ def test_management_edit_resort_deletes_resort(
 
     assert Mountain.from_name("Bolton Valley", State.VERMONT, db_path) is None
     assert not (maps_dir / "Bolton Valley.svg").exists()
+    assert not (share_dir / "Bolton Valley.png").exists()
     assert not (thumbnails_dir / "Bolton Valley.svg").exists()
     # osm file is kept by default
     assert osm_path.exists()
