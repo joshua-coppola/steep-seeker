@@ -21,7 +21,10 @@
     <!-- theme.js swaps this to black when the dark theme is on -->
     <meta name="theme-color" content="#ffffff">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-    <meta name="description" content="{% block description %}Standardized ski trail difficulty ratings, comparable across resorts.{% endblock description %}">
+    {# each public page overrides this with its own; search results show it under the link #}
+    <meta name="description" content="{% filter trim %}{% block description %}Standardized ski trail difficulty ratings, comparable across resorts.{% endblock description %}{% endfilter %}">
+    {# set by routes.inject_canonical_url (or the view itself) #}
+    {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
 
     {% block head %}
 

@@ -113,8 +113,53 @@ def test_sitemap_returns_xml(seeded_client):
     assert "https://steepseeker.com/explore-map" in body
     assert "https://steepseeker.com/trail-rankings" in body
     assert "https://steepseeker.com/lift-rankings" in body
-    assert "https://steepseeker.com/map/VT/Bolton Valley" in body
+    # names are percent-encoded, matching the pages' canonical URLs
+    assert "https://steepseeker.com/interactive-map/VT/Bolton%20Valley" in body
     assert "https://steepseeker.com/interactive-map/UT/Alta" in body
+    # static maps canonicalize to the interactive map, so aren't listed
+    assert "https://steepseeker.com/map/" not in body
+
+
+def test_sitemap_escapes_names_for_xml(client, db_path, mountain_factory):
+    mountain_factory(name="Smugglers' Notch & Co", state=State.VERMONT).to_db(db_path)
+
+    body = client.get("/sitemap.xml").data.decode()
+
+    # url_for leaves ' and & unencoded in a path, so XML-escaping has to
+    assert "/VT/Smugglers&#39;%20Notch%20&amp;%20Co</loc>" in body
+
+
+def test_pages_have_canonical_url_without_query_string(seeded_client):
+    body = seeded_client.get("/trail-rankings?region=usa&page=2&sort=pitch").data
+
+    assert b'<link rel="canonical" href="https://steepseeker.com/trail-rankings">' in (
+        body
+    )
+
+
+def test_index_canonical_url(client):
+    body = client.get("/").data
+
+    assert b'<link rel="canonical" href="https://steepseeker.com/">' in body
+
+
+def test_compare_has_no_canonical_url(seeded_client):
+    body = seeded_client.get("/compare?m=Alta, UT&m=Killington, VT").data
+
+    assert b'rel="canonical"' not in body
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/about", "/search", "/rankings", "/trail-rankings", "/lift-rankings"],
+)
+def test_pages_have_their_own_meta_description(client, path):
+    default = b"Standardized ski trail difficulty ratings, comparable across resorts."
+
+    body = client.get(path).data
+
+    assert b'<meta name="description" content="' in body
+    assert default not in body
 
 
 def test_explore_map_returns_ok_with_all_mountains(seeded_client):
@@ -747,6 +792,37 @@ def test_static_map_returns_ok(mapped_client):
     assert "Test Lift" in body
     assert "/maps/VT/TestMountain.svg" in body
     assert "/interactive-map/VT/TestMountain" in body
+
+
+def test_static_map_canonicalizes_to_interactive_map(mapped_client):
+    body = mapped_client.get("/map/VT/TestMountain").data.decode()
+
+    assert (
+        '<link rel="canonical" '
+        'href="https://steepseeker.com/interactive-map/VT/TestMountain">'
+    ) in body
+
+
+def test_interactive_map_is_its_own_canonical(mapped_client):
+    body = mapped_client.get("/interactive-map/VT/TestMountain?debug=true").data
+
+    assert (
+        b'<link rel="canonical" '
+        b'href="https://steepseeker.com/interactive-map/VT/TestMountain">'
+    ) in body
+
+
+@pytest.mark.parametrize(
+    "path", ["/map/VT/TestMountain", "/interactive-map/VT/TestMountain"]
+)
+def test_map_pages_describe_the_mountain(mapped_client, path):
+    body = mapped_client.get(path).data.decode()
+
+    # Area Trail (30.0) is the hardest, and advanced
+    assert (
+        '<meta name="description" content="TestMountain, VT trail map: 2 trails, 1 lift'
+    ) in body
+    assert "with the hardest run, Area Trail, rated Advanced." in body
 
 
 def test_map_sidebar_shows_difficulty_distribution(mapped_client):
