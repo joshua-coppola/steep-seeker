@@ -257,6 +257,12 @@ MAP_SIMPLIFY_TOLERANCE = 0.000005
 # only ever renders small
 THUMBNAIL_SIMPLIFY_TOLERANCE = 0.0001
 
+# (width, height) in pixels of maps.create_share_image's PNG: the 1.91:1 size
+# Facebook/X/Slack/iMessage etc. show as a large link-preview card. Here
+# rather than in maps.py so routes.py's og:image tags can declare it without
+# the public site importing matplotlib
+SHARE_IMAGE_SIZE = (1200, 630)
+
 
 def simplify_geometry(
     geometry: shapely.LineString | shapely.Polygon | shapely.MultiLineString,

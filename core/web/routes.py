@@ -1,3 +1,4 @@
+import os
 import random
 from dataclasses import asdict, dataclass
 from math import atan2, degrees
@@ -8,6 +9,7 @@ from flask import (
     Response,
     abort,
     current_app,
+    has_request_context,
     jsonify,
     redirect,
     render_template,
@@ -28,6 +30,7 @@ from core.support.utils import (
     DIFFICULTY_CONSTANTS,
     MAP_SIMPLIFY_TOLERANCE,
     PITCH_WINDOW_LABELS,
+    SHARE_IMAGE_SIZE,
     beginner_color,
     build_elevation_profile,
     difficulty_distribution,
@@ -41,6 +44,75 @@ from core.support.utils import (
 from core.web.assets import versioned_asset_url
 
 web = Blueprint("web", __name__)
+
+# the public site's origin, for absolute URLs (canonical links, sitemap) that
+# have to name the production host whatever proxy or dev server renders them
+SITE_URL = "https://steepseeker.com"
+
+
+def _absolute_url(endpoint: str, **values) -> str:
+    return SITE_URL + url_for(endpoint, **values)
+
+
+@dataclass
+class ShareImage:
+    """
+    A page's og:image (the picture in its link-preview card), for
+    base.jinja's Open Graph/Twitter tags. `card` is the twitter:card type:
+    summary_large_image for a wide image, summary for a square one.
+    """
+
+    url: str
+    width: int
+    height: int
+    alt: str
+    card: str
+
+
+def _logo_share_image() -> ShareImage:
+    # every page that isn't about one mountain
+    return ShareImage(
+        url=_absolute_url("static", filename="logo_large.png"),
+        width=512,
+        height=512,
+        alt="Steep Seeker logo",
+        card="summary",
+    )
+
+
+def _mountain_share_image(mountain: Mountain) -> ShareImage:
+    """
+    The mountain's map as rendered by maps.create_share_image, or the logo
+    while that hasn't been generated yet (a resort not re-rendered since
+    share images were added), so the tag never points at a 404.
+    """
+    filename = f"share/{mountain.state.value}/{mountain.name}.png"
+    if not os.path.exists(os.path.join(current_app.static_folder, filename)):
+        return _logo_share_image()
+    width, height = SHARE_IMAGE_SIZE
+    return ShareImage(
+        url=_absolute_url("static", filename=filename),
+        width=width,
+        height=height,
+        alt=f"{mountain.name} trail map",
+        card="summary_large_image",
+    )
+
+
+@web.app_context_processor
+def inject_page_meta():
+    # canonical_url is base.jinja's <link rel="canonical"> (and og:url): the
+    # page's own URL minus its query string, so filter/sort/pagination
+    # variants (and the nav's ?region=usa links) all consolidate onto the
+    # bare page, which renders the same defaults. A view can pass its own
+    # canonical_url or share_image to render_template (it wins over these),
+    # or canonical_url=None to emit no canonical tag at all
+    if not has_request_context() or request.endpoint is None:
+        return {"canonical_url": None, "share_image": None}
+    return {
+        "canonical_url": _absolute_url(request.endpoint, **request.view_args),
+        "share_image": _logo_share_image(),
+    }
 
 
 @web.app_template_global()
@@ -839,6 +911,47 @@ def _sorted_trails_and_lifts(mountain: Mountain) -> tuple[list, list]:
     return trails, lifts
 
 
+# trail_color's tiers by name, as the map legend labels them
+_TIER_LABELS = {
+    "green": "Beginner",
+    "royalblue": "Intermediate",
+    "black": "Advanced",
+    "red": "Expert",
+    "gold": "Extreme",
+}
+
+
+def _map_description(mountain: Mountain, trails: list) -> str:
+    """
+    The map pages' meta description (what a search result shows under the
+    link): the mountain's headline stats and its hardest named run, then
+    what sets the ratings apart. `trails` is sorted hardest first, as
+    _sorted_trails_and_lifts returns them.
+    """
+    counts = [
+        f"{count:,} {noun}{'' if count == 1 else 's'}"
+        for count, noun in (
+            (mountain.trail_count(), "trail"),
+            (mountain.lift_count(), "lift"),
+        )
+    ]
+    vertical = mountain.vertical_feet()
+    if vertical:
+        counts.append(f"{vertical:,} ft of vertical")
+    stats = ", ".join(counts[:-1]) + f" and {counts[-1]}"
+
+    description = f"{mountain.name}, {mountain.state.value} trail map: {stats}"
+    hardest = next((t for t in trails if t.difficulty is not None and t.name), None)
+    if hardest is not None:
+        tier = _TIER_LABELS[trail_color(hardest.difficulty)]
+        description += f", with the hardest run, {hardest.name}, rated {tier}"
+
+    return (
+        description + ". Difficulty ratings are standardized so they compare "
+        "across every US ski resort."
+    )
+
+
 @web.route("/map/<string:state>/<string:name>")
 def static_map(state, name):
     db_path = current_app.config["DATABASE_PATH"]
@@ -853,6 +966,13 @@ def static_map(state, name):
         trails=trails,
         lifts=lifts,
         weather_modifier=round_degrees(_weather_modifier(trails)),
+        description=_map_description(mountain, trails),
+        share_image=_mountain_share_image(mountain),
+        # the interactive map is the one every internal link points to, and
+        # the two pages share the same sidebar text, so it's canonical
+        canonical_url=_absolute_url(
+            "web.interactive_map", state=mountain.state.value, name=mountain.name
+        ),
     )
 
 
@@ -914,6 +1034,8 @@ def interactive_map(state, name):
         lifts=lifts,
         debug_mode=debug_mode,
         weather_modifier=round_degrees(_weather_modifier(trails)),
+        description=_map_description(mountain, trails),
+        share_image=_mountain_share_image(mountain),
     )
 
 
@@ -1137,6 +1259,9 @@ def compare():
         sides=sides,
         stats=stats,
         full_share=full_share,
+        # noindex, so no canonical: pointing every pairing at the bare picker
+        # would contradict it
+        canonical_url=None,
     )
 
 
@@ -1145,31 +1270,36 @@ def site_map():
     db_path = current_app.config["DATABASE_PATH"]
     mountains, _ = list_mountains(db_path=db_path)
 
+    # every <loc> is exactly the page's canonical URL (percent-encoded, as
+    # url_for builds it, then XML-escaped for names with a & or ') -- a
+    # sitemap should only list canonical pages, so the static maps, which
+    # canonicalize to their interactive map, are left out
     url_template = (
-        "<url><loc>https://steepseeker.com/{path}</loc>"
+        "<url><loc>{url}</loc>"
         "<changefreq>monthly</changefreq><priority>{priority}</priority></url>"
     )
-    static_pages = [
-        ("", 1),
-        ("about", 0.6),
-        ("search", 0.7),
-        ("explore-map", 0.8),
-        ("rankings", 0.9),
-        ("trail-rankings", 0.9),
-        ("lift-rankings", 0.8),
+    pages = [
+        (_absolute_url("web.index"), 1),
+        (_absolute_url("web.about"), 0.6),
+        (_absolute_url("web.search"), 0.7),
+        (_absolute_url("web.explore_map"), 0.8),
+        (_absolute_url("web.rankings"), 0.9),
+        (_absolute_url("web.trail_rankings"), 0.9),
+        (_absolute_url("web.lift_rankings"), 0.8),
     ]
-    dynamic_pages = ["map", "interactive-map"]
-    dynamic_priority = 0.3
+    pages += [
+        (
+            _absolute_url(
+                "web.interactive_map", state=mountain.state.value, name=mountain.name
+            ),
+            0.3,
+        )
+        for mountain in mountains
+    ]
 
     xml = '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-    for path, priority in static_pages:
-        xml += url_template.format(path=path, priority=priority)
-    for page in dynamic_pages:
-        for mountain in mountains:
-            xml += url_template.format(
-                path=f"{page}/{mountain.state.value}/{mountain.name}",
-                priority=dynamic_priority,
-            )
+    for url, priority in pages:
+        xml += url_template.format(url=escape(url), priority=priority)
     xml += "</urlset>"
 
     return Response(xml, mimetype="text/xml")

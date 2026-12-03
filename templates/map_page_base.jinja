@@ -20,6 +20,9 @@ trail/lift/hike-to rows clickable (see .sidebar-item in interactive-map.js).
 {{mountain.name}} - {% block map_title %}{% endblock map_title %}
 {% endblock title %}
 
+{# built by routes._map_description #}
+{% block description %}{{ description }}{% endblock description %}
+
 {% block pagehead %}
 {% block map_head %}{% endblock map_head %}
 <link href="{{ asset_url('/map_shared.css') }}" rel="stylesheet" />

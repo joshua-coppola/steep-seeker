@@ -16,6 +16,11 @@ URL, far too many to be worth indexing.
 {% if sides %}{{sides[0].mountain.name}} vs {{sides[1].mountain.name}} - {% endif %}Compare Ski Resorts
 {% endblock title %}
 
+{# not indexed, but still shown in link previews when a comparison is shared #}
+{% block description %}
+{% if sides %}{{sides[0].mountain.name}} vs {{sides[1].mountain.name}}: difficulty{% else %}Compare two ski resorts side by side: difficulty{% endif %}, beginner friendliness, vertical, trail and lift counts, and hardest trails, on one standardized scale.
+{% endblock description %}
+
 {% block pagehead %}
 <meta name="robots" content="noindex">
 {# the search/rankings pages' two-pane layout: the picker and the sidebar

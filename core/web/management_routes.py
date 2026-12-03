@@ -11,7 +11,7 @@ from core.datamodels.season_pass import Season_Pass
 from core.datamodels.state import State
 from core.support.blacklist import add_to_blacklist, is_blacklisted
 from core.support.lift import Lift
-from core.support.maps import create_map, create_thumbnail
+from core.support.maps import create_map, create_share_image, create_thumbnail
 from core.support.mountain import Mountain
 from core.support.mountain_query import list_mountains
 from core.support.trail import Trail
@@ -139,6 +139,7 @@ def management_add_resort():
 
             mountain.to_db(db_path)
             create_map(mountain)
+            create_share_image(mountain)
             create_thumbnail(mountain)
 
             return redirect(
@@ -159,9 +160,10 @@ def management_add_resort():
 def _rename_resort_files(state: str, old_name: str, new_name: str) -> None:
     """
     Moves a resort's OSM source file and thumbnail to match a new name.
-    The map SVG isn't moved -- it's regenerated instead, since it renders
-    the resort's name as its title (the thumbnail doesn't, so a plain move
-    is enough for it).
+    The map SVG and share image aren't moved -- they're regenerated
+    instead, since they render the resort's name (the thumbnail doesn't, so
+    a plain move is enough for it) -- so the old-name share image is just
+    removed. (The old map SVG is left as before.)
     """
     osm_old = os.path.join(OSM_DIR, state, f"{old_name}.osm")
     osm_new = os.path.join(OSM_DIR, state, f"{new_name}.osm")
@@ -172,6 +174,10 @@ def _rename_resort_files(state: str, old_name: str, new_name: str) -> None:
     thumbnail_new = os.path.join("static/thumbnails", state, f"{new_name}.svg")
     if os.path.exists(thumbnail_old):
         os.rename(thumbnail_old, thumbnail_new)
+
+    share_old = os.path.join("static/share", state, f"{old_name}.png")
+    if os.path.exists(share_old):
+        os.remove(share_old)
 
 
 def _apply_mountain_edits(mountain: Mountain, db_path: str) -> None:
@@ -199,6 +205,7 @@ def _apply_mountain_edits(mountain: Mountain, db_path: str) -> None:
         mountain.name = new_name
         mountain.to_db(db_path)
         create_map(mountain)
+        create_share_image(mountain)
 
 
 def _set_trail_modifiers(
@@ -302,6 +309,7 @@ def _apply_rotate(mountain: Mountain, db_path: str) -> None:
 
     mountain.to_db(db_path)
     create_map(mountain)
+    create_share_image(mountain)
     create_thumbnail(mountain)
 
 
@@ -613,10 +621,12 @@ def _apply_refresh(
     if refreshed is not None:
         mountain = refreshed
         create_map(mountain)
+        create_share_image(mountain)
         create_thumbnail(mountain)
 
     if map_refresh:
         create_map(mountain)
+        create_share_image(mountain)
         create_thumbnail(mountain)
 
     return mountain
@@ -625,7 +635,7 @@ def _apply_refresh(
 def _delete_resort(mountain: Mountain, db_path: str) -> None:
     """
     Permanently deletes a resort: its DB rows (mountain, trails, lifts,
-    blacklist entries) and its generated map/thumbnail SVGs. The source
+    blacklist entries) and its generated map/thumbnail SVGs and share image. The source
     OSM file is only removed when "delete_osm" is checked.
     """
     state = mountain.state.value
@@ -640,6 +650,10 @@ def _delete_resort(mountain: Mountain, db_path: str) -> None:
     thumbnail_path = os.path.join("static/thumbnails", state, f"{name}.svg")
     if os.path.exists(thumbnail_path):
         os.remove(thumbnail_path)
+
+    share_path = os.path.join("static/share", state, f"{name}.png")
+    if os.path.exists(share_path):
+        os.remove(share_path)
 
     if request.args.get("delete_osm"):
         osm_path = os.path.join(OSM_DIR, state, f"{name}.osm")
@@ -686,6 +700,7 @@ def _apply_delete(mountain: Mountain, db_path: str) -> None:
 
     if _delete_item(mountain, item_id, db_path, bool(request.args.get("blacklist"))):
         create_map(mountain)
+        create_share_image(mountain)
         create_thumbnail(mountain)
 
 
@@ -728,6 +743,7 @@ def management_bulk_delete():
 
         if deleted:
             create_map(mountain)
+            create_share_image(mountain)
             create_thumbnail(mountain)
 
     return redirect(url_for("management_web.management_edit_resort", q=q))
@@ -764,6 +780,7 @@ def management_bulk_modifiers():
             mountain.recalculate_stats()
             mountain.update_stats_in_db(db_path)
             create_map(mountain)
+            create_share_image(mountain)
             create_thumbnail(mountain)
 
     return redirect(url_for("management_web.management_edit_resort", q=q))
@@ -783,6 +800,7 @@ def _regenerate_maps(mountain_ids: list[str], db_path: str) -> int:
         if mountain is None:
             continue
         create_map(mountain)
+        create_share_image(mountain)
         create_thumbnail(mountain)
         regenerated += 1
     return regenerated

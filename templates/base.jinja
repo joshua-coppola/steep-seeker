@@ -21,7 +21,25 @@
     <!-- theme.js swaps this to black when the dark theme is on -->
     <meta name="theme-color" content="#ffffff">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-    <meta name="description" content="{% block description %}Standardized ski trail difficulty ratings, comparable across resorts.{% endblock description %}">
+    {# each public page overrides this with its own; search results show it under the link #}
+    <meta name="description" content="{% filter trim %}{% block description %}Standardized ski trail difficulty ratings, comparable across resorts.{% endblock description %}{% endfilter %}">
+    {# set by routes.inject_page_meta (or the view itself) #}
+    {% if canonical_url %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
+
+    {# link-preview cards (Facebook, iMessage, Slack, Discord, X, ...): the
+       page's own title and description, plus routes.ShareImage #}
+    {% if share_image %}
+    <meta property="og:site_name" content="Steep Seeker">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="{{ self.title() | trim }}">
+    <meta property="og:description" content="{{ self.description() | trim }}">
+    {% if canonical_url %}<meta property="og:url" content="{{ canonical_url }}">{% endif %}
+    <meta property="og:image" content="{{ share_image.url }}">
+    <meta property="og:image:width" content="{{ share_image.width }}">
+    <meta property="og:image:height" content="{{ share_image.height }}">
+    <meta property="og:image:alt" content="{{ share_image.alt }}">
+    <meta name="twitter:card" content="{{ share_image.card }}">
+    {% endif %}
 
     {% block head %}
 
