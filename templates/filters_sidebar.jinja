@@ -18,7 +18,14 @@ with context, then:
                           and fire a "filters:apply" event on #filters for
                           the page to handle, instead of reloading. A
                           {% call %} block's contents go after the form.
-                          ad_slot may be None, for no sidebar ad
+                          ad_slot may be None, for no sidebar ad.
+                          filters=False leaves out the filter form and its
+                          phone toggle, for a page that only wants the
+                          sidebar pane (title, its own caller() contents,
+                          ad), as /compare does with its mountain picker;
+                          heading replaces the desktop "Filters" heading.
+                          Such a page needs only panes.css, not head() or
+                          script()
   - script():             in postbody
 The page's #content pane starts with <h1 class="desktop-title">, the same
 title; panes.css shows whichever of the two fits the layout.
@@ -37,13 +44,14 @@ title; panes.css shows whichever of the two fits the layout.
 </script>
 {% endmacro %}
 
-{% macro sidebar(title, ad_slot, toggle_label="Filters", also_controls="", groups="", apply_in_page=False) %}
+{% macro sidebar(title, ad_slot, toggle_label="Filters", also_controls="", groups="", apply_in_page=False, filters=True, heading="Filters") %}
 <section id="sidebar" class="pane">
     {# the mobile layout's title, above the Filters toggle; #content's copy
        is the one shown at wider widths (panes.css hides whichever isn't in
        use, so only one is ever rendered) #}
     {% if title %}<h1 class="mobile-title">{{ title }}</h1>{% endif %}
-    <h2>Filters</h2>
+    <h2>{{ heading }}</h2>
+    {% if filters %}
     {# only shown in the mobile layout, where the filters start collapsed #}
     <button type="button" class="button-cta2 collapse-toggle" aria-expanded="false"
         aria-controls="{{ ('filters ' ~ also_controls) | trim }}" onclick="toggleCollapse(this)">
@@ -52,6 +60,7 @@ title; panes.css shows whichever of the two fits the layout.
     </button>
 
     <form id="filters" class="collapsible"{% if groups %} data-groups="{{ groups }}"{% endif %}{% if apply_in_page %} data-apply="page"{% endif %}></form>
+    {% endif %}
     {% if caller is defined %}{{ caller() }}{% endif %}
     {% if ad_slot is not none %}<div id="ezoic-pub-ad-placeholder-{{ ad_slot }}"></div>{% endif %}
 </section>

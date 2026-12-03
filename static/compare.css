@@ -2,42 +2,20 @@
    table, distribution charts and hardest-trails table, each one column per
    mountain. */
 
-/* Laid out like the home page (index.css): one white pane over the map
-   background, inset 16px from the window and reaching its bottom, with the
-   comparison centered across it */
-body {
-    background-color: var(--color-map-background);
-    display: flex;
-    flex-direction: column;
-    min-height: 100vh;
-    min-height: 100dvh;
+/* Laid out like the search and rankings pages (panes.css): the picker and
+   sidebar ad slot in the left #sidebar pane (filters_sidebar.jinja), the
+   comparison in the right #content pane */
+
+/* "Compare Mountains" runs about as wide as "Mountain Rankings", so its
+   title shrinks as soon in a narrow pane (see panes.css) */
+html {
+    --title-ems: 10.2;
 }
 
-main {
-    flex: 1;
-    display: flex;
-    margin: 0;
-    padding: 16px;
-}
-
-/* same look as panes.css's .pane */
-#content {
-    flex: 1;
-    min-width: 0;
-    padding: 32px;
-    background-color: var(--color-background);
-    border-radius: 4px;
-    box-shadow: 0 0 8px var(--color-shadow);
-}
-
-/* drops page.css's 48px bottom margin, which would pad the pane's bottom */
-#content > * {
-    margin-bottom: 0;
-}
-
+/* capped like the rankings list (rankings.css), so the two columns stay a
+   readable width in a wide pane */
 .compare {
     max-width: 1000px;
-    margin: 0 auto;
 }
 
 .compare > * {
@@ -58,31 +36,21 @@ main {
     margin-bottom: 8px;
 }
 
-/* PICKER -- the search page's search bar (search.css), twice over, with
-   labels in the main text color like the filters sidebar's (form.css) */
-
-/* three shared rows -- labels, boxes (and the button), "No mountain
-   named" errors -- that each label's own three parts sit in (subgrid), so
-   an error under one box only adds room below and never shifts either box
-   out of line with the other or the button */
+/* PICKER -- the two boxes stacked in the sidebar, each with its label and
+   any "No mountain matches" error, then the button: boxes like the search
+   page's search bar (search.css), labels and button like the filters'
+   (form.css, panes.css) */
 .compare-picker {
-    display: grid;
-    grid-template-columns: 1fr 1fr auto;
-    grid-template-rows: auto auto auto;
-    gap: 4px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-bottom: 24px;
 }
 
 .compare-picker label {
-    display: grid;
-    grid-row: span 3;
-    grid-template-rows: subgrid;
-}
-
-/* its column too: an item with only a row set gets placed ahead of the
-   labels, so it would otherwise take the first column */
-.compare-picker input[type="submit"] {
-    grid-row: 2;
-    grid-column: 3;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
 }
 
 .picker-label {
@@ -110,6 +78,7 @@ main {
 }
 
 .compare-picker input[type="submit"] {
+    width: 100%;
     font-weight: bold;
     color: white;
     border-color: var(--color-accent-dark);
@@ -207,12 +176,16 @@ main {
 }
 
 /* twice the search page's size, shrinking with its column on windows too
-   narrow for that; height follows the img's 125x100 width/height
-   attributes, so it stays 5:4 at any width */
+   narrow for that. The box is held at 5:4 by aspect-ratio rather than the
+   img's width/height attributes: those only set the ratio until the SVG
+   loads, after which its own shape takes over, so a narrow mountain
+   (Eaglecrest, AK) grew far taller than its column-mate. object-fit then
+   fits the map inside the box */
 .compare-stats .thumbnail {
     width: 100%;
     max-width: 250px;
     height: auto;
+    aspect-ratio: 5 / 4;
     object-fit: contain;
     object-position: left bottom;
 }
@@ -291,39 +264,36 @@ main {
     padding: 0 8px;
 }
 
-/* PHONES -- keep in sync with index.css's breakpoint: inset 8px */
+/* PHONES -- panes.css's breakpoint, where the panes stack */
 
 @media screen and (max-width: 700px) {
-    main {
-        padding: 8px;
+    /* the joined panes reach the bottom of the screen even when there's
+       too little to fill it (nothing picked yet), as panes.css does on
+       desktop: the body fills the screen's height, main takes what the
+       nav leaves, and the content pane's row takes what the picker
+       leaves. dvh so it tracks the phone's browser bars */
+    body {
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+        min-height: 100dvh;
     }
-
-    #content {
-        padding: 16px;
+    main {
+        flex: 1;
+        /* page.css centers main with auto margins, which would shrink it
+           to its content's width as a flex item */
+        margin: 0;
+        grid-template-rows: auto 1fr;
     }
 
     .compare > * {
         margin-bottom: 24px;
     }
 
-    /* stacked, each box with its own label and error, then the button --
-       nothing side by side to keep in line */
+    /* the stacked panes join here (panes.css), so the picker's bottom
+       margin would double the sidebar's own bottom padding */
     .compare-picker {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: none;
-        row-gap: 8px;
-    }
-
-    .compare-picker label {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        grid-row: auto;
-    }
-
-    .compare-picker input[type="submit"] {
-        grid-row: auto;
-        grid-column: auto;
+        margin-bottom: 0;
     }
 
     /* stacked; inset like the table cells' 4px here */

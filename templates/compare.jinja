@@ -10,6 +10,7 @@ URL, far too many to be worth indexing.
 #}
 {% extends "page_base.jinja" %}
 {% import "map_macros.jinja" as map_macros with context %}
+{% import "filters_sidebar.jinja" as filters with context %}
 
 {% block title %}
 {% if sides %}{{sides[0].mountain.name}} vs {{sides[1].mountain.name}} - {% endif %}Compare Ski Resorts
@@ -17,6 +18,9 @@ URL, far too many to be worth indexing.
 
 {% block pagehead %}
 <meta name="robots" content="noindex">
+{# the search/rankings pages' two-pane layout: the picker and the sidebar
+   ad slot in the left pane, the comparison in the right #}
+<link href="{{ asset_url('/panes.css') }}" rel="stylesheet" />
 <link href="{{ asset_url('/difficulty_chart.css') }}" rel="stylesheet" />
 <link href="{{ asset_url('/compare.css') }}" rel="stylesheet" />
 <link href="{{ asset_url('/autocomplete.css') }}" rel="stylesheet" />
@@ -47,10 +51,10 @@ URL, far too many to be worth indexing.
 {%- endmacro %}
 
 {% block content %}
-<section id="content">
-<div class="compare">
-    <h1>Compare Mountains</h1>
-
+{# the rankings pages' sidebar (filters_sidebar.jinja), holding the picker
+   where they have their filters; on phones it stacks above the comparison
+   and the picker stays open rather than folding behind a toggle #}
+{% call filters.sidebar("Compare Mountains", 107, filters=False, heading="Mountains") %}
     <form class="compare-picker" action="/compare">
         {% for label in labels %}
         <label>
@@ -65,10 +69,17 @@ URL, far too many to be worth indexing.
            "Name, ST", the form ?m= takes #}
         <script type="application/json" id="mountain-options">{{ mountain_options | tojson }}</script>
     </form>
+{% endcall %}
 
+<section id="content" class="pane">
+<h1 class="desktop-title">Compare Mountains</h1>
+<div class="compare">
+    {# the in-content ad slots (102 above, 101 below) only come with a
+       comparison: with nothing picked yet they'd sit around one line of
+       text, so they're left out (and not requested) until then #}
+    {% if sides %}
     <div id="ezoic-pub-ad-placeholder-102"></div>
 
-    {% if sides %}
     <table class="compare-table compare-stats">
         <thead>
             <tr>
@@ -161,15 +172,36 @@ URL, far too many to be worth indexing.
     </table>
 
     <div class="share-row"><button type="button" class="button-cta2 share-button" data-share>Share⤷</button></div>
-    {% endif %}
 
     <div id="ezoic-pub-ad-placeholder-101"></div>
+    {% else %}
+    <p class="detail compare-empty">Pick two mountains for a side by side comparison.</p>
+    {% endif %}
 </div>
 </section>
 
 <script>
     ezstandalone.cmd.push(function () {
-        ezstandalone.showAds(101,102);
+        const ads = {{ ([101, 102] if sides else []) | tojson }};
+        // as on the rankings pages: the sidebar slot overflows and breaks the
+        // layout when an ad fills it with less than 300px of room, so drop it
+        // then instead of requesting an ad for it; this also covers the
+        // mobile layout, which hides the sidebar's ad slot (0px wide)
+        const sidebarAd = document.getElementById("ezoic-pub-ad-placeholder-107");
+        if (sidebarAd.offsetWidth < 300) {
+            sidebarAd.remove();
+        } else {
+            ads.push(107);
+        }
+        // with no slots left (nothing picked, on a phone) it's still called,
+        // with no ids: Ezoic needs showAds() to place its anchor ad, as on the
+        // home page. No ids means every slot left on the page, and the ones
+        // not wanted were never rendered (101/102) or were just removed (107)
+        if (ads.length) {
+            ezstandalone.showAds(...ads);
+        } else {
+            ezstandalone.showAds();
+        }
     });
 </script>
 {% endblock content %}
