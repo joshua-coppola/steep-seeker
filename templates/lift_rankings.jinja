@@ -15,7 +15,7 @@ Lift Rankings - Compare Chairlifts Across the USA
 {# lifts are filtered by their resort's location/season pass; difficulty,
    trail count and vertical describe a mountain, so they're left out. On
    phones one toggle folds away both the filters and the explanation #}
-{{ filters.sidebar("Lift Rankings", 107, toggle_label="Filters &amp; Info", also_controls="ranking-info", groups="location,season_pass") }}
+{{ filters.sidebar("Lift Rankings", 107, toggle_label="Filters & Info", also_controls="ranking-info", groups="location,season_pass") }}
 
 <section id="content" class="pane lift-rankings-page">
     <h1 class="desktop-title">Lift Rankings</h1>
@@ -66,6 +66,9 @@ Lift Rankings - Compare Chairlifts Across the USA
         </ul>
     </div>
 
+    {# the ad slots and the results between them, sized to the table so
+       the ads center on it rather than the pane (trail_rankings.css) #}
+    <div class="results-block">
     <div id="ezoic-pub-ad-placeholder-102"></div>
 
     <div class="links">
@@ -271,6 +274,7 @@ Lift Rankings - Compare Chairlifts Across the USA
         {% endif %}
     </div>
     <div id="ezoic-pub-ad-placeholder-101"></div>
+    </div>
     <script>
         ezstandalone.cmd.push(function () {
             const ads = [101, 102];
