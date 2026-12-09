@@ -20,6 +20,22 @@ def add_to_blacklist(
         cur.execute(query, params)
 
 
+def remove_from_blacklist(
+    mountain_id: str, item_id: str, db_path: str = DATABASE_PATH
+) -> None:
+    """
+    Un-blacklists a trail/lift id for a mountain, so the next refresh from
+    OSM adds it back (if it's still in the OSM data). Scoped to the
+    mountain so one resort's page can't clear another's entry.
+    """
+    with cursor(db_path=db_path) as cur:
+        query = f"""
+            DELETE FROM Blacklist
+            WHERE {BlacklistTable.mountain_id} = ? AND {BlacklistTable.item_id} = ?
+        """
+        cur.execute(query, (db_id(mountain_id), item_id))
+
+
 def blacklisted_ids(mountain_id: str, db_path: str = DATABASE_PATH) -> set[str]:
     """
     Every trail/lift id blacklisted for a mountain, in one query -- for a

@@ -364,6 +364,79 @@ def test_management_edit_resort_ambiguous_typed_text_asks_to_pick(
     assert "matches 2 resorts; pick one from the suggestions" in body
 
 
+def test_management_edit_resort_lists_blacklisted_items_with_osm_links(
+    management_client, db_path, mountain_factory
+):
+    mountain_factory(mountain_id="1", name="Bolton Valley", state=State.VERMONT).to_db(
+        db_path
+    )
+    mountain_factory(mountain_id="2", name="Alta", state=State.UTAH).to_db(db_path)
+    add_to_blacklist("1", "w1000", db_path=db_path)
+    add_to_blacklist("1", "r2000", db_path=db_path)
+    add_to_blacklist("2", "w3000", db_path=db_path)
+
+    body = management_client.get(
+        "/management-edit-resort", query_string={"q": "Bolton Valley, VT"}
+    ).data.decode()
+
+    assert "Blacklisted Items (2)" in body
+    assert 'href="https://www.openstreetmap.org/way/1000"' in body
+    assert 'href="https://www.openstreetmap.org/relation/2000"' in body
+    # another resort's blacklist isn't shown
+    assert "w3000" not in body
+
+
+def test_management_edit_resort_unblacklists_item(
+    management_client, db_path, mountain_factory
+):
+    mountain_factory(mountain_id="1", name="Bolton Valley", state=State.VERMONT).to_db(
+        db_path
+    )
+    add_to_blacklist("1", "w1000", db_path=db_path)
+    add_to_blacklist("1", "w2000", db_path=db_path)
+
+    body = management_client.get(
+        "/management-edit-resort",
+        query_string={"q": "Bolton Valley, VT", "unblacklist": "w1000"},
+    ).data.decode()
+
+    assert is_blacklisted("1", "w1000", db_path=db_path) is False
+    assert is_blacklisted("1", "w2000", db_path=db_path) is True
+    assert "Blacklisted Items (1)" in body
+
+
+def test_management_edit_resort_unblacklist_ignores_other_resorts_items(
+    management_client, db_path, mountain_factory
+):
+    mountain_factory(mountain_id="1", name="Bolton Valley", state=State.VERMONT).to_db(
+        db_path
+    )
+    mountain_factory(mountain_id="2", name="Alta", state=State.UTAH).to_db(db_path)
+    add_to_blacklist("2", "w3000", db_path=db_path)
+
+    management_client.get(
+        "/management-edit-resort",
+        query_string={"q": "Bolton Valley, VT", "unblacklist": "w3000"},
+    )
+
+    assert is_blacklisted("2", "w3000", db_path=db_path) is True
+
+
+def test_management_edit_resort_empty_blacklist_says_so(
+    management_client, db_path, mountain_factory
+):
+    mountain_factory(mountain_id="1", name="Bolton Valley", state=State.VERMONT).to_db(
+        db_path
+    )
+
+    body = management_client.get(
+        "/management-edit-resort", query_string={"q": "Bolton Valley, VT"}
+    ).data.decode()
+
+    assert "Blacklisted Items (0)" in body
+    assert "Nothing is blacklisted at this resort." in body
+
+
 def test_management_edit_resort_next_mountain_wraps_around(
     management_client, db_path, mountain_factory
 ):

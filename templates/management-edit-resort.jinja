@@ -192,6 +192,29 @@ Edit Resort
         </span>
         <input class="button-cta" id="submit" type="submit" value="Delete Resort" />
     </form>
+    {# trail/lift ids a refresh skips (blacklisted when deleted with the
+       blacklist box checked, or by "Blacklist Ignored Areas"). Only the OSM
+       id is stored, so each links to its openstreetmap.org page #}
+    <div class="mountain-section blacklist-section">
+        <h2>Blacklisted Items ({{ blacklist | length }})</h2>
+        {% if blacklist %}
+        <p class="blacklist-note">Un-blacklisted items come back on the next refresh.</p>
+        <ul>
+            {% for item in blacklist %}
+            <li>
+                {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener">{{ item.id }}</a>{% else %}{{ item.id }}{% endif %}
+                <form class="unblacklist-form">
+                    <input type="hidden" name="q" value="{{mountain.name}}, {{mountain.state.value}}">
+                    <input type="hidden" name="unblacklist" value="{{ item.id }}">
+                    <input class="button-cta2" type="submit" value="Un-blacklist" />
+                </form>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p>Nothing is blacklisted at this resort.</p>
+        {% endif %}
+    </div>
 {{ map_macros.trail_list(trails, selectable=True) }}
 {{ map_macros.lift_list(lifts, selectable=True) }}
 {{ map_macros.hike_list(lifts, selectable=True) }}

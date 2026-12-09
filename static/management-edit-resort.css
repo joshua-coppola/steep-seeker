@@ -253,3 +253,16 @@ input[type="file"]::-webkit-file-upload-button {
 @media (prefers-reduced-motion: reduce) {
     #processing-overlay .spinner { animation-duration: 2s; }
 }
+
+/* the sidebar's blacklisted-items list: each id with its Un-blacklist
+   button pushed to the row's right end */
+.blacklist-section li {
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+}
+
+.blacklist-note {
+    color: var(--color-tertiary);
+    padding-bottom: 0;
+}

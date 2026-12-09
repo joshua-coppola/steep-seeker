@@ -9,7 +9,11 @@ from core.connectors.elevation_api import Elevation
 from core.connectors.osm_api import OSM
 from core.datamodels.season_pass import Season_Pass
 from core.datamodels.state import State
-from core.support.blacklist import add_to_blacklist, blacklisted_ids
+from core.support.blacklist import (
+    add_to_blacklist,
+    blacklisted_ids,
+    remove_from_blacklist,
+)
 from core.support.lift import Lift
 from core.support.maps import create_map, create_share_image, create_thumbnail
 from core.support.mountain import Mountain
@@ -708,6 +712,40 @@ def _apply_delete(mountain: Mountain, db_path: str) -> None:
         create_thumbnail(mountain)
 
 
+def _apply_unblacklist(mountain: Mountain, db_path: str) -> None:
+    """
+    Removes a trail/lift id from the mountain's blacklist (the sidebar's
+    Un-blacklist button). Nothing is re-added right away: the item comes
+    back on the mountain's next stats/full refresh, if OSM still has it.
+    """
+    item_id = request.args.get("unblacklist")
+    if item_id:
+        remove_from_blacklist(mountain.mountain_id, item_id, db_path)
+
+
+OSM_ELEMENT_TYPES = {"w": "way", "r": "relation", "n": "node"}
+
+
+def _blacklist_links(mountain_id: str, db_path: str) -> list[dict]:
+    """
+    The mountain's blacklisted trail/lift ids for the edit page's sidebar,
+    each with a link to its openstreetmap.org page. The Blacklist table
+    stores only the id (OSMReader's "w123"/"r123"), not a name or whether
+    it was a trail or a lift, so the OSM page is how to see what it is.
+    """
+    links = []
+    for item_id in sorted(blacklisted_ids(mountain_id, db_path)):
+        element = OSM_ELEMENT_TYPES.get(item_id[:1])
+        number = item_id[1:]
+        url = (
+            f"https://www.openstreetmap.org/{element}/{number}"
+            if element and number.isdigit()
+            else None
+        )
+        links.append({"id": item_id, "url": url})
+    return links
+
+
 def _load_mountain(q: str | None, db_path: str) -> Mountain | None:
     """
     Resolves the "<name>, <state>" the edit page's resort selector uses
@@ -956,6 +994,7 @@ def management_edit_resort():
             _apply_trail_edit(mountain, db_path)
             _apply_lift_edit(mountain, db_path)
             _apply_delete(mountain, db_path)
+            _apply_unblacklist(mountain, db_path)
             mountain.beginner_friendliness = display_beginner_friendliness(
                 mountain.beginner_friendliness
             )
@@ -989,6 +1028,10 @@ def management_edit_resort():
         # debug_mode=True so popups always show OSM ids
         geojson = _build_geojson(mountain, trails, lifts, debug_mode=True)
 
+    blacklist = []
+    if mountain is not None:
+        blacklist = _blacklist_links(mountain.mountain_id, db_path)
+
     season_pass_values = set()
     if mountain is not None:
         season_pass_values = {
@@ -1004,6 +1047,7 @@ def management_edit_resort():
         search_error=search_error,
         mountain=mountain,
         season_pass_values=season_pass_values,
+        blacklist=blacklist,
         geojson=geojson,
         next_mountain=next_mountain,
         trails=trails,
