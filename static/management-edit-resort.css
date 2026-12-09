@@ -59,10 +59,53 @@
     gap: .25rem;
 }
 
+/* every box typed into on the management pages, with the look of the
+   public search bar (search.css) and /compare's picker (compare.css) --
+   border, corners, colors -- but sized to this page: its 16px text, and
+   the 31px height of its .button-cta buttons, so a box and the button
+   beside it line up. This file is loaded by all three management pages,
+   so the rule covers them all, including the map sheet's lift form
+   (interactive-map.js) */
+input[type="search"],
+input[type="text"],
+input[type="number"],
+input[type="url"] {
+    box-sizing: border-box;
+    height: 31px;
+    padding: 0 8px;
+    border-radius: 4px;
+    border: 2px solid var(--color-secondary);
+    background-color: transparent;
+    color: var(--color-primary);
+    font: inherit;
+    font-size: 1rem;
+}
+
+input[type="search"]::placeholder,
+input[type="text"]::placeholder,
+input[type="url"]::placeholder {
+    color: var(--color-tertiary);
+}
+
+input[type="number"]:disabled {
+    opacity: 0.5;
+}
+
 /* the lift form's seats/riders-per-hour boxes (interactive-map.js) only
    need room for a few digits */
 .number-group input {
-    width: 5em;
+    width: 6em;
+}
+
+/* text boxes fill what their row's button (and checkbox) leave, wrapping
+   below them only when the pane is too narrow for a usable box */
+.search-form > input[type="search"] {
+    flex: 1 1 10em;
+    min-width: 0;
+}
+
+.search-error {
+    color: red;
 }
 
 #refresh {
@@ -97,7 +140,7 @@
 }
 
 #map_size {
-    width: 4rem;
+    width: 6em;
 }
 
 .delete-mode-btn.active {

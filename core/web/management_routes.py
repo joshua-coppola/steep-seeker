@@ -26,8 +26,11 @@ from core.support.utils import (
 from core.support.weather_calibration import recalibrate
 from core.web.routes import (
     NavigationLink,
+    _autocomplete_options,
     _build_geojson,
+    _compare_label,
     _parse_state,
+    _resolve_compare_label,
     _sorted_trails_and_lifts,
     _weather_modifier,
 )
@@ -914,7 +917,23 @@ def management_bulk_operations():
 def management_edit_resort():
     db_path = current_app.config["DATABASE_PATH"]
 
-    mountain = _load_mountain(request.args.get("q"), db_path)
+    query = (request.args.get("q") or "").strip()
+    mountain = _load_mountain(query, db_path)
+    search_error = None
+    if query and mountain is None:
+        # typed into the search box without picking a suggestion: still
+        # loads if it narrows to one resort, matched like /compare's picker
+        summary, count = _resolve_compare_label(
+            query, list_mountains(db_path=db_path)[0]
+        )
+        if summary is not None:
+            mountain = Mountain.from_name(summary.name, summary.state, db_path)
+        elif count:
+            search_error = (
+                f'"{query}" matches {count} resorts; pick one from the suggestions'
+            )
+        else:
+            search_error = f'No resort matches "{query}"'
 
     if mountain is not None:
         if request.args.get("delete_resort") == "DELETE":
@@ -943,6 +962,9 @@ def management_edit_resort():
 
     all_mountains, _ = list_mountains(db_path=db_path)
     resorts = sorted(f"{m.name}, {m.state.value}" for m in all_mountains)
+    resort_options = _autocomplete_options(
+        all_mountains, lambda m: _compare_label(m.state, m.name)
+    )
 
     mountain_index = -1
     if mountain is not None:
@@ -978,6 +1000,8 @@ def management_edit_resort():
         management_links=management_links,
         active_page="Edit Resort",
         resorts=resorts,
+        resort_options=resort_options,
+        search_error=search_error,
         mountain=mountain,
         season_pass_values=season_pass_values,
         geojson=geojson,

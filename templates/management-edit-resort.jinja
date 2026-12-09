@@ -9,17 +9,20 @@ Edit Resort
 {{ map_macros.leaflet_assets() }}
 <link href="{{ asset_url('/map_shared.css') }}" rel="stylesheet" />
 <link href="{{ asset_url('/management-edit-resort.css') }}" rel="stylesheet" />
+<link href="{{ asset_url('/autocomplete.css') }}" rel="stylesheet" />
+<script src="{{ asset_url('/autocomplete.js') }}"></script>
 {% endblock pagehead %}
 
 {% block insideContent %}
     <form id="search-form" class="search-form">
-        <select id="search" name="q" type="search">
-            <option value="" disabled selected>Select Resort</option>
-            {% for resort in resorts %}
-            <option value="{{resort}}">{{resort}}</option>
-            {% endfor %}
-        </select>
+        {# suggests resorts as you type (autocomplete.js), like the public
+           search box; picking one fills in the "Name, ST" that q takes, and
+           typed text that narrows to one resort loads it too #}
+        <input id="search" name="q" type="search" placeholder="Search resorts"
+            data-autocomplete="resort-options" required />
+        <script type="application/json" id="resort-options">{{ resort_options | tojson }}</script>
         <input class="button-cta" id="submit" type="submit" value="Search" />
+        {% if search_error %}<span class="search-error">{{ search_error }}</span>{% endif %}
     </form>
     {% if next_mountain %}
     <form id="next_mountain" class="search-form">

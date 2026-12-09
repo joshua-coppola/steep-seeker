@@ -313,6 +313,55 @@ def test_management_edit_resort_invalid_query_falls_back_to_selector(
     assert response.status_code == 200
     body = response.data.decode()
     assert "Select a resort above to view it." in body
+    assert "No resort matches &#34;Nonexistent, VT&#34;" in body
+
+
+def test_management_edit_resort_search_box_lists_resorts_for_autocomplete(
+    management_client, db_path, mountain_factory
+):
+    mountain_factory(mountain_id="1", name="Bolton Valley", state=State.VERMONT).to_db(
+        db_path
+    )
+
+    body = management_client.get("/management-edit-resort").data.decode()
+
+    assert 'data-autocomplete="resort-options"' in body
+    assert '"value": "Bolton Valley, VT"' in body
+
+
+def test_management_edit_resort_typed_text_narrowing_to_one_resort_loads_it(
+    management_client, db_path, mountain_factory
+):
+    mountain_factory(mountain_id="1", name="Alta", state=State.UTAH).to_db(db_path)
+    mountain_factory(mountain_id="2", name="Bolton Valley", state=State.VERMONT).to_db(
+        db_path
+    )
+
+    response = management_client.get(
+        "/management-edit-resort", query_string={"q": "bolton"}
+    )
+
+    body = response.data.decode()
+    assert "<h2>Bolton Valley, VT</h2>" in body
+
+
+def test_management_edit_resort_ambiguous_typed_text_asks_to_pick(
+    management_client, db_path, mountain_factory
+):
+    mountain_factory(mountain_id="1", name="Bolton Valley", state=State.VERMONT).to_db(
+        db_path
+    )
+    mountain_factory(mountain_id="2", name="Bolton Peak", state=State.VERMONT).to_db(
+        db_path
+    )
+
+    response = management_client.get(
+        "/management-edit-resort", query_string={"q": "bolton"}
+    )
+
+    body = response.data.decode()
+    assert "Select a resort above to view it." in body
+    assert "matches 2 resorts; pick one from the suggestions" in body
 
 
 def test_management_edit_resort_next_mountain_wraps_around(
