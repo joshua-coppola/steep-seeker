@@ -68,13 +68,17 @@ class Elevation:
         # come back as plain floats either way
         nodes = [(float(round(lon, 6)), float(round(lat, 6))) for lon, lat in nodes]
 
-        unresolved = {node for node in nodes if node not in self._resolved}
+        # deduplicated but in input order, so API requests go out in the
+        # order the points were given
+        unresolved = list(
+            dict.fromkeys(node for node in nodes if node not in self._resolved)
+        )
         if unresolved:
             self._resolve(unresolved, spacing)
 
         return [[lon, lat, self._resolved.get((lon, lat))] for lon, lat in nodes]
 
-    def _resolve(self, nodes: set[tuple[float, float]], spacing: int) -> None:
+    def _resolve(self, nodes: list[tuple[float, float]], spacing: int) -> None:
         """
         Looks nodes up in the cache DB, fetches any still missing from the
         API (caching them), and records them all in self._resolved.
