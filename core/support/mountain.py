@@ -287,11 +287,14 @@ class Mountain:
             )
             cur.execute(query, params)
 
-        for trail_id in self.trails:
-            self.trails[trail_id].to_db(db_path)
+            # same connection, so the mountain and all of its trails/lifts
+            # land in one commit (a large resort used to pay for hundreds),
+            # and a trail failing validation leaves none of it half-written
+            for trail in self.trails.values():
+                trail.to_db(db_path, cur=cur)
 
-        for lift_id in self.lifts:
-            self.lifts[lift_id].to_db(db_path)
+            for lift in self.lifts.values():
+                lift.to_db(db_path, cur=cur)
 
     def recalculate_stats(self) -> None:
         """

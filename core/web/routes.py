@@ -700,7 +700,7 @@ def _trail_features(trail, direction: str, debug_mode: bool) -> list[dict]:
         "official_rating": trail.official_rating if debug_mode else None,
     }
 
-    features =[{"type": "Feature", "properties": properties, "geometry": geometry}]
+    features = [{"type": "Feature", "properties": properties, "geometry": geometry}]
 
     if (trail.area or trail.multi_route) and trail.route is not None:
         route_coords = list(

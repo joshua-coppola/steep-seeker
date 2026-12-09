@@ -1,4 +1,4 @@
-from core.connectors.database import DATABASE_PATH, cursor
+from core.connectors.database import DATABASE_PATH, cursor, db_id
 from core.datamodels.database import BlacklistTable
 
 
@@ -18,6 +18,22 @@ def add_to_blacklist(
         """
         params = (item_id, mountain_id)
         cur.execute(query, params)
+
+
+def blacklisted_ids(mountain_id: str, db_path: str = DATABASE_PATH) -> set[str]:
+    """
+    Every trail/lift id blacklisted for a mountain, in one query -- for a
+    refresh filtering its whole parse, instead of one is_blacklisted call
+    (and DB connection) per trail and lift.
+    """
+    with cursor(db_path=db_path) as cur:
+        query = f"""
+            SELECT {BlacklistTable.item_id} FROM Blacklist
+            WHERE {BlacklistTable.mountain_id} = ?
+        """
+        rows = cur.execute(query, (db_id(mountain_id),)).fetchall()
+
+    return {row[BlacklistTable.item_id] for row in rows}
 
 
 def is_blacklisted(

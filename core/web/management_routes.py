@@ -9,7 +9,7 @@ from core.connectors.elevation_api import Elevation
 from core.connectors.osm_api import OSM
 from core.datamodels.season_pass import Season_Pass
 from core.datamodels.state import State
-from core.support.blacklist import add_to_blacklist, is_blacklisted
+from core.support.blacklist import add_to_blacklist, blacklisted_ids
 from core.support.lift import Lift
 from core.support.maps import create_map, create_share_image, create_thumbnail
 from core.support.mountain import Mountain
@@ -487,15 +487,16 @@ def _rebuild_from_osm_file(
     if not refreshed.trails:
         return None
 
+    blacklist = blacklisted_ids(mountain.mountain_id, db_path)
     refreshed.trails = {
         trail_id: trail
         for trail_id, trail in refreshed.trails.items()
-        if not is_blacklisted(mountain.mountain_id, trail_id, db_path)
+        if trail_id not in blacklist
     }
     refreshed.lifts = {
         lift_id: lift
         for lift_id, lift in refreshed.lifts.items()
-        if not is_blacklisted(mountain.mountain_id, lift_id, db_path)
+        if lift_id not in blacklist
     }
 
     if preserve_modifiers:

@@ -1,9 +1,10 @@
+import sqlite3
 from dataclasses import dataclass, fields
 from typing import Self
 
 from shapely import LineString, MultiLineString, Polygon, wkt
 
-from core.connectors.database import DATABASE_PATH, cursor, db_id
+from core.connectors.database import DATABASE_PATH, cursor, db_id, reuse_cursor
 from core.datamodels.database import TrailTable
 from core.support.utils import (
     difficulty_pitch_field,
@@ -99,9 +100,13 @@ class Trail:
 
         return Trail(**result)
 
-    def to_db(self, db_path: str = DATABASE_PATH) -> None:
+    def to_db(
+        self, db_path: str = DATABASE_PATH, cur: sqlite3.Connection | None = None
+    ) -> None:
         """
-        Updates DB record with the values in the dataclass
+        Updates DB record with the values in the dataclass. Pass cur to write
+        inside a caller's open connection (Mountain.to_db saves every trail
+        and lift in one transaction) instead of opening and committing one.
         """
         # steepest_Xft fields may legitimately be None: a trail shorter than
         # the window has no segment of that length to measure. route and
@@ -137,7 +142,7 @@ class Trail:
         if self.route is None and (self.area or self.multi_route):
             raise ValueError("The following fields are missing: route")
 
-        with cursor(db_path=db_path) as cur:
+        with reuse_cursor(cur, db_path) as conn:
             query = f"""
                 INSERT INTO Trails (
                     {TrailTable.trail_id},
@@ -224,7 +229,7 @@ class Trail:
                 self.steepest_2640ft,
                 self.steepest_5280ft,
             )
-            cur.execute(query, params)
+            conn.execute(query, params)
 
     def delete_from_db(trail_id: str, db_path: str = DATABASE_PATH) -> None:
         """
