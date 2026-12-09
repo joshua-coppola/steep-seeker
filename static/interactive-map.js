@@ -507,6 +507,14 @@ function run_map(trails, map, editable = false, editQuery = null){
             });
             html += '</div>';
         }
+        // the resort's own rating, sent alongside the debug id (management
+        // edit map, ?debug=true); "Unknown" when OSM has no piste:difficulty
+        if (data.debug_id) {
+            const official = data.official_rating
+                ? data.official_rating.charAt(0).toUpperCase() + data.official_rating.slice(1)
+                : 'Unknown';
+            html += `<p class="sheet-debug sheet-muted">Official rating: ${escapeHtml(official)}</p>`;
+        }
         html += debugIdHtml('Trail', data.debug_id);
         return {
             title: escapeHtml(data.name) + badges,

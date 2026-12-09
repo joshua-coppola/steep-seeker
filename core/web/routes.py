@@ -695,9 +695,12 @@ def _trail_features(trail, direction: str, debug_mode: bool) -> list[dict]:
             if (value := getattr(trail, field))
         ],
         "debug_id": trail.trail_id if debug_mode else None,
+        # the resort's own rating (OSM piste:difficulty, often untagged),
+        # for comparing against ours on the management edit map
+        "official_rating": trail.official_rating if debug_mode else None,
     }
 
-    features = [{"type": "Feature", "properties": properties, "geometry": geometry}]
+    features =[{"type": "Feature", "properties": properties, "geometry": geometry}]
 
     if (trail.area or trail.multi_route) and trail.route is not None:
         route_coords = list(
