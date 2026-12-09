@@ -91,6 +91,16 @@ h3 {
     display: block;
 }
 
+/* Hovering the heightgraph marks the spot on the map with a dot, plus a
+   line up to an elevation/type label; keep just the dot. The library
+   (vendor/leaflet.heightgraph, _showMapMarker) re-sets an inline
+   display: block on the label and line on every hover, hence !important --
+   done here rather than by patching the vendored build. */
+.leaflet-overlay-pane .height-focus.label,
+.leaflet-overlay-pane .height-focus.line {
+    display: none !important;
+}
+
 .feature-sheet .icon {
     margin: 0;
     margin-left: .5rem;
