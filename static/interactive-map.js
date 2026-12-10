@@ -384,6 +384,20 @@ function run_map(trails, map, editable = false, editQuery = null){
         );
     }
 
+    // Rename form shared by trails and lifts, handled by _apply_item_rename.
+    // The name comes from OSM, so a refresh puts the OSM name back.
+    function buildRenameFormHtml(id, name) {
+        const q = escapeAttr(editQuery);
+        return (
+            '<form id="rename_item" class="search-form">' +
+            `<input type="hidden" name="q" value="${q}">` +
+            `<input type="hidden" name="item_id" value="${escapeAttr(id)}">` +
+            `<input type="search" name="item_name" value="${escapeAttr(name)}" ` +
+            'placeholder="Name" aria-label="Name" required>' +
+            '<input class="button-cta" id="rename_item_submit" type="submit" value="Rename" /></form>'
+        );
+    }
+
     function buildTrailEditFormsHtml(id, data) {
         const q = escapeAttr(editQuery);
         const gladedChecked = data.gladed ? 'checked' : '';
@@ -406,7 +420,7 @@ function run_map(trails, map, editable = false, editQuery = null){
             '<label for="hazardous">Hazardous</label>' +
             '</span>' +
             '<input class="button-cta" id="update_tags_submit" type="submit" value="Update" /></form>'
-        ) + buildDeleteFormHtml(id);
+        ) + buildRenameFormHtml(id, data.name) + buildDeleteFormHtml(id);
     }
 
     // The lift counterpart of the trail form above, handled by
@@ -441,7 +455,7 @@ function run_map(trails, map, editable = false, editQuery = null){
             checkbox('bubble', 'Bubble', data.bubble) +
             checkbox('heating', 'Heated', data.heating) +
             '<input class="button-cta" id="update_lift_submit" type="submit" value="Update" /></form>'
-        ) + buildDeleteFormHtml(id);
+        ) + buildRenameFormHtml(id, data.name) + buildDeleteFormHtml(id);
     }
 
     function formatFeet(value) {

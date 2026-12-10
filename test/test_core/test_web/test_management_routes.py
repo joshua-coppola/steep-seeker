@@ -612,6 +612,68 @@ def _mountain_with_lift(mountain_factory, lift_factory, db_path, **lift_fields):
     ).to_db(db_path)
 
 
+def test_management_edit_resort_renames_trail_and_redraws_map(
+    management_client, db_path, mountain_factory, monkeypatch, share_images
+):
+    maps = []
+    monkeypatch.setattr(
+        management_routes, "create_map", lambda mountain, *a, **k: maps.append(1)
+    )
+    mountain_factory(mountain_id="1", name="Bolton Valley", state=State.VERMONT).to_db(
+        db_path
+    )
+
+    management_client.get(
+        "/management-edit-resort",
+        query_string={
+            "q": "Bolton Valley, VT",
+            "item_id": "w1000",
+            "item_name": "  Wilderness Glades ",
+        },
+    )
+
+    trail = Mountain.from_name("Bolton Valley", State.VERMONT, db_path).trails["w1000"]
+    assert trail.name == "Wilderness Glades"
+    assert maps == [1]
+    assert share_images == ["Bolton Valley"]
+
+
+def test_management_edit_resort_renames_lift(
+    management_client, db_path, mountain_factory, lift_factory, monkeypatch
+):
+    monkeypatch.setattr(management_routes, "create_map", lambda *a, **k: None)
+    _mountain_with_lift(mountain_factory, lift_factory, db_path)
+
+    management_client.get(
+        "/management-edit-resort",
+        query_string={"q": "Bolton Valley, VT", "item_id": "l7", "item_name": "Vista"},
+    )
+
+    lift = Mountain.from_name("Bolton Valley", State.VERMONT, db_path).lifts["l7"]
+    assert lift.name == "Vista"
+
+
+def test_management_edit_resort_blank_item_name_is_ignored(
+    management_client, db_path, mountain_factory, monkeypatch
+):
+    maps = []
+    monkeypatch.setattr(
+        management_routes, "create_map", lambda mountain, *a, **k: maps.append(1)
+    )
+    mountain_factory(mountain_id="1", name="Bolton Valley", state=State.VERMONT).to_db(
+        db_path
+    )
+
+    management_client.get(
+        "/management-edit-resort",
+        query_string={"q": "Bolton Valley, VT", "item_id": "w1000", "item_name": " "},
+    )
+
+    trail = Mountain.from_name("Bolton Valley", State.VERMONT, db_path).trails["w1000"]
+    assert trail.name == "Test"
+    assert maps == []
+
+
 def test_management_edit_resort_updates_lift_details(
     management_client, db_path, mountain_factory, lift_factory
 ):
@@ -1904,3 +1966,29 @@ def test_management_edit_resort_full_refresh_failed_fetch_leaves_mountain_unchan
     assert "old-trail" in mountain.trails
     # a failed fetch leaves the existing map alone
     assert refresh_setup["calls"]["create_map"] == 0
+
+
+def test_management_bulk_operations_lists_rating_discrepancies(
+    management_client, db_path, mountain_factory, trail_factory
+):
+    trail = trail_factory(
+        trail_id="w1", name="Soft Expert", difficulty=26.0, official_rating="expert"
+    )
+    mountain_factory(
+        mountain_id="1", name="Bolton Valley", state=State.VERMONT, trails={"w1": trail}
+    ).to_db(db_path)
+
+    body = management_client.get("/management-bulk-operations").data.decode()
+
+    assert "<h1>Rating Discrepancies</h1>" in body
+    assert (
+        'href="/management-edit-resort?q=Bolton+Valley%2C+VT&amp;select=trail%3Aw1"'
+        in body
+    )
+    assert "difficulty-black" in body
+    assert "difficulty-red" in body
+    # the tiers-apart summary: the one trail is black vs red, 1 apart
+    assert (
+        "1 rating apart</td>\n                <td>1</td>\n                <td>100.0%"
+        in body
+    )

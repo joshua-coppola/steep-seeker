@@ -6,7 +6,15 @@ from core.datamodels.region import Region
 from core.datamodels.season_pass import Season_Pass
 from core.datamodels.state import State
 from core.support.query_common import name_and_location_where, parse_season_passes
-from core.support.utils import meters_to_feet, round_degrees, round_feet
+from core.support.utils import (
+    DIFFICULTY_TIERS,
+    difficulty_tier_bounds,
+    meters_to_feet,
+    official_rating_color,
+    round_degrees,
+    round_feet,
+    trail_color,
+)
 
 VALID_SORT_FIELDS = {
     "length",
@@ -144,3 +152,136 @@ def list_trails(
     ]
 
     return summaries, total_count
+
+
+@dataclass
+class RatingDiscrepancy:
+    """
+    A trail whose SteepSeeker difficulty lands outside the tier its
+    resort's official rating (OSM piste:difficulty) implies, for the
+    management Bulk Operations page. `gap` is how many degrees the
+    difficulty falls outside that tier's range (see difficulty_tier_bounds):
+    0.0 for one exactly on the tier's upper edge, which trail_color already
+    puts in the next tier up.
+    """
+
+    trail_id: str
+    name: str
+    resort_name: str
+    state: State
+    gladed: bool
+    ungroomed: bool
+    hazardous: bool
+    difficulty: float
+    difficulty_color: str
+    official_rating: str
+    official_color: str
+    gap: float
+
+
+def _tier_gap(difficulty: float, official_color: str) -> float:
+    """Degrees `difficulty` lies outside official_color's tier range."""
+    low, high = difficulty_tier_bounds(official_color)
+    if difficulty < low:
+        return low - difficulty
+    if difficulty >= high:
+        return difficulty - high
+    return 0.0
+
+
+def _officially_rated_trails(db_path: str) -> list[tuple]:
+    """
+    Every named, rated trail whose official rating (OSM piste:difficulty)
+    maps to a tier, as (row, official_color) pairs -- what the rating
+    comparisons below work from. Untagged and freeride trails are left out.
+    """
+    with cursor(db_path=db_path) as cur:
+        rows = cur.execute(
+            f"""
+            SELECT
+                Trails.{TrailTable.trail_id},
+                Trails.{TrailTable.name},
+                Mountains.{MountainTable.name} AS resort_name,
+                Mountains.{MountainTable.state} AS resort_state,
+                Trails.{TrailTable.gladed},
+                Trails.{TrailTable.ungroomed},
+                Trails.{TrailTable.hazardous},
+                Trails.{TrailTable.difficulty},
+                Trails.{TrailTable.official_rating}
+            FROM Trails
+            INNER JOIN Mountains
+                ON Trails.{TrailTable.mountain_id} = Mountains.{MountainTable.mountain_id}
+            WHERE Trails.{TrailTable.official_rating} IS NOT NULL
+                AND Trails.{TrailTable.difficulty} IS NOT NULL
+                AND TRIM(Trails.{TrailTable.name}) != ''
+            """
+        ).fetchall()
+
+    rated = []
+    for row in rows:
+        official_color = official_rating_color(row[TrailTable.official_rating])
+        if official_color is not None:
+            rated.append((row, official_color))
+    return rated
+
+
+def rating_tier_agreement(db_path: str = DATABASE_PATH) -> dict[int, int]:
+    """
+    How many trails' SteepSeeker tier (trail_color) is 0, 1, 2 or 3+ tiers
+    away from their official rating's tier, keyed by that distance (3
+    counts anything 3 or more apart; green vs gold, 4 apart, would land
+    there). Same trails as rating_discrepancies considers.
+    """
+    counts = dict.fromkeys(range(4), 0)
+    for row, official_color in _officially_rated_trails(db_path):
+        distance = abs(
+            DIFFICULTY_TIERS.index(trail_color(row[TrailTable.difficulty]))
+            - DIFFICULTY_TIERS.index(official_color)
+        )
+        counts[min(distance, 3)] += 1
+    return counts
+
+
+def rating_discrepancies(
+    db_path: str = DATABASE_PATH, limit: int | None = None, offset: int = 0
+) -> tuple[list[RatingDiscrepancy], int]:
+    """
+    Named trails whose SteepSeeker difficulty disagrees with their official
+    rating's tier, biggest disagreement (gap, in degrees) first, paginated.
+    Trails with no official rating, or one with no tier (freeride), are
+    left out. Returns (discrepancies, total_count) like list_trails.
+
+    Computed in Python over every rated trail rather than in SQL, since the
+    tier bounds come from DIFFICULTY_CONSTANTS -- one query over ~20k rows.
+    """
+    discrepancies = []
+    for row, official_color in _officially_rated_trails(db_path):
+        difficulty = row[TrailTable.difficulty]
+        # by tier, not gap > 0: a difficulty exactly on its official tier's
+        # upper edge (16.0 for green) is already the next tier up, 0 degrees out
+        difficulty_color = trail_color(difficulty)
+        if difficulty_color == official_color:
+            continue
+        gap = _tier_gap(difficulty, official_color)
+        discrepancies.append(
+            RatingDiscrepancy(
+                trail_id=row[TrailTable.trail_id],
+                name=row[TrailTable.name],
+                resort_name=row["resort_name"],
+                state=State(row["resort_state"]),
+                gladed=bool(row[TrailTable.gladed]),
+                ungroomed=bool(row[TrailTable.ungroomed]),
+                hazardous=bool(row[TrailTable.hazardous]),
+                difficulty=round_degrees(difficulty),
+                difficulty_color=difficulty_color,
+                official_rating=row[TrailTable.official_rating].strip().capitalize(),
+                official_color=official_color,
+                gap=round_degrees(gap),
+            )
+        )
+
+    # biggest gap first; ties broken by resort then trail name so the
+    # pages are stable
+    discrepancies.sort(key=lambda d: (-d.gap, d.resort_name, d.name))
+    end = None if limit is None else offset + limit
+    return discrepancies[offset:end], len(discrepancies)

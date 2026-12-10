@@ -19,6 +19,7 @@ from core.support.maps import create_map, create_share_image, create_thumbnail
 from core.support.mountain import Mountain
 from core.support.mountain_query import list_mountains
 from core.support.trail import Trail
+from core.support.trail_query import rating_discrepancies, rating_tier_agreement
 from core.support.utils import (
     difficulty_pitch_field,
     display_beginner_friendliness,
@@ -33,6 +34,8 @@ from core.web.routes import (
     _autocomplete_options,
     _build_geojson,
     _compare_label,
+    _int_arg,
+    _pagination_url,
     _parse_state,
     _resolve_compare_label,
     _sorted_trails_and_lifts,
@@ -263,6 +266,29 @@ def _apply_trail_edit(mountain: Mountain, db_path: str) -> None:
 
     mountain.recalculate_stats()
     mountain.update_stats_in_db(db_path)
+
+
+def _apply_item_rename(mountain: Mountain, db_path: str) -> None:
+    """
+    Renames one trail or lift (identified by item_id) from the map popup's
+    rename form. Names come from OSM, so the next stats/full refresh puts
+    the OSM name back. A blank name is ignored, since unnamed items are
+    left out of the sidebar lists. The map/share image are regenerated
+    since they label trails and lifts by name.
+    """
+    item_id = request.args.get("item_id")
+    new_name = (request.args.get("item_name") or "").strip()
+    if not item_id or not new_name:
+        return
+
+    item = mountain.trails.get(item_id) or mountain.lifts.get(item_id)
+    if item is None or item.name == new_name:
+        return
+
+    item.name = new_name
+    item.to_db(db_path)
+    create_map(mountain)
+    create_share_image(mountain)
 
 
 def _optional_int_arg(name: str, current: int | None) -> int | None:
@@ -942,12 +968,27 @@ def management_bulk_operations():
             preserve_modifiers=bool(request.form.get("preserve_modifiers")),
         )
 
+    # the main panel: trails whose rating disagrees most with their
+    # resort's official one, paginated like the public trail rankings
+    page = _int_arg("page", 1, minimum=1)
+    limit = 50
+    offset = limit * (page - 1)
+    discrepancies, total = rating_discrepancies(db_path, limit=limit, offset=offset)
+    pages = {"offset": offset}
+    if offset + limit < total:
+        pages["next"] = _pagination_url("/management-bulk-operations", page + 1)
+    if offset != 0:
+        pages["prev"] = _pagination_url("/management-bulk-operations", page - 1)
+
     return render_template(
         "management-bulk-operations.jinja",
         management_links=management_links,
         active_page="Bulk Operations",
         recalibrate_result=result,
         refresh_result=refresh_result,
+        discrepancies=discrepancies,
+        tier_agreement=rating_tier_agreement(db_path),
+        pages=pages,
     )
 
 
@@ -993,6 +1034,7 @@ def management_edit_resort():
             _apply_rotate(mountain, db_path)
             _apply_trail_edit(mountain, db_path)
             _apply_lift_edit(mountain, db_path)
+            _apply_item_rename(mountain, db_path)
             _apply_delete(mountain, db_path)
             _apply_unblacklist(mountain, db_path)
             mountain.beginner_friendliness = display_beginner_friendliness(

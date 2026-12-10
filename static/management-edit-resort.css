@@ -266,3 +266,48 @@ input[type="file"]::-webkit-file-upload-button {
     color: var(--color-tertiary);
     padding-bottom: 0;
 }
+
+/* the Bulk Operations page's main panel (the rating discrepancies table),
+   filling the space right of the sidebar where the edit page has its map
+   (same offsets as #map above) and scrolling on its own */
+.management-main {
+    position: fixed;
+    top: calc(140px + 1rem);
+    left: 432px;
+    right: 16px;
+    bottom: 16px;
+    overflow: auto;
+    padding: 16px 24px;
+}
+
+.management-main > * {
+    margin-bottom: 16px;
+}
+
+/* map_shared.css rules off each .map-pane > div (the sidebar's sections);
+   here those divs are the pager and table, which don't need a divider */
+.management-main > div {
+    border-bottom: none;
+}
+
+/* titled like the public pages (panes.css's .desktop-title: a 3rem h1,
+   24px above the content), over map_shared.css's smaller .map-pane h1 */
+.management-main h1 {
+    font-size: 3rem;
+    margin-bottom: 24px;
+}
+
+/* the tiers-apart summary above the discrepancies: the same table look,
+   but a size down, and as narrow as its numbers */
+.agreement-table table {
+    width: auto;
+    font-size: 1rem;
+}
+
+.agreement-table th {
+    font-size: 1.1rem;
+}
+
+.agreement-table td:not(:first-child) {
+    text-align: right;
+}

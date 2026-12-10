@@ -133,6 +133,52 @@ def trail_color(difficulty: float) -> str:
     return "gold"
 
 
+# trail_color's tiers, easiest first
+DIFFICULTY_TIERS = ("green", "royalblue", "black", "red", "gold")
+
+
+# OSM piste:difficulty values (what resorts' own ratings are tagged as) to
+# the trail_color tier they correspond to, per OSM's North American usage:
+# easy/novice = green circle, intermediate = blue square, advanced = black
+# diamond, expert = double black, extreme = beyond that. "freeride" (off-piste,
+# no grade implied) has no tier, so it's left out.
+OFFICIAL_RATING_COLORS = {
+    "novice": "green",
+    "easy": "green",
+    "intermediate": "royalblue",
+    "advanced": "black",
+    "expert": "red",
+    "extreme": "gold",
+}
+
+
+def official_rating_color(official_rating: str | None) -> str | None:
+    """
+    The trail_color tier a trail's official (OSM piste:difficulty) rating
+    corresponds to, or None when it's untagged or has no tier (freeride).
+    """
+    if official_rating is None:
+        return None
+    return OFFICIAL_RATING_COLORS.get(official_rating.strip().lower())
+
+
+def difficulty_tier_bounds(color: str) -> tuple[float, float]:
+    """
+    The [low, high) difficulty range trail_color maps to `color`, with the
+    open-ended green/gold tiers bounded by -inf/inf.
+    """
+    edges = [
+        float("-inf"),
+        DIFFICULTY_CONSTANTS.beginner_max,
+        DIFFICULTY_CONSTANTS.intermediate_max,
+        DIFFICULTY_CONSTANTS.advanced_max,
+        DIFFICULTY_CONSTANTS.expert_max,
+        float("inf"),
+    ]
+    index = DIFFICULTY_TIERS.index(color)
+    return edges[index], edges[index + 1]
+
+
 def difficulty_distribution(trails) -> dict[str, int]:
     """
     Counts trails per trail_color tier, keyed by color in tier order

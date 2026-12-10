@@ -3,7 +3,11 @@ import pytest
 from core.datamodels.region import Region
 from core.datamodels.season_pass import Season_Pass
 from core.datamodels.state import State
-from core.support.trail_query import list_trails
+from core.support.trail_query import (
+    list_trails,
+    rating_discrepancies,
+    rating_tier_agreement,
+)
 
 
 @pytest.fixture
@@ -157,3 +161,95 @@ def test_list_trails_includes_gladed_ungroomed_hazardous(
     summary = list_trails(db_path=db_path)[0][0]
 
     assert (summary.gladed, summary.ungroomed, summary.hazardous) == (False, True, True)
+
+
+@pytest.fixture
+def discrepancy_db_path(db_path, mountain_factory, trail_factory):
+    trails = {
+        # agrees: 20 is in the blue tier [16, 26)
+        "w1": trail_factory(
+            trail_id="w1",
+            name="Agrees",
+            difficulty=20.0,
+            official_rating="intermediate",
+        ),
+        # 10 below the double-black tier's 36 floor
+        "w2": trail_factory(
+            trail_id="w2", name="Soft Expert", difficulty=26.0, official_rating="expert"
+        ),
+        # 4 above the green tier's 16 ceiling
+        "w3": trail_factory(
+            trail_id="w3", name="Steep Easy", difficulty=20.0, official_rating="easy"
+        ),
+        # no tier to compare against
+        "w4": trail_factory(
+            trail_id="w4", name="Freeride", difficulty=50.0, official_rating="freeride"
+        ),
+        "w5": trail_factory(
+            trail_id="w5", name="Untagged", difficulty=50.0, official_rating=None
+        ),
+        "w6": trail_factory(
+            trail_id="w6", name="", difficulty=50.0, official_rating="easy"
+        ),
+    }
+    mountain_factory(
+        mountain_id="1", name="Bolton Valley", state=State.VERMONT, trails=trails
+    ).to_db(db_path)
+    return db_path
+
+
+def test_rating_discrepancies_orders_by_gap_and_skips_agreeing_and_untiered(
+    discrepancy_db_path,
+):
+    discrepancies, total = rating_discrepancies(discrepancy_db_path)
+
+    assert total == 2
+    assert [(d.name, d.gap) for d in discrepancies] == [
+        ("Soft Expert", 10.0),
+        ("Steep Easy", 4.0),
+    ]
+    first = discrepancies[0]
+    assert (first.difficulty_color, first.official_color) == ("black", "red")
+    assert first.official_rating == "Expert"
+    assert (first.resort_name, first.state) == ("Bolton Valley", State.VERMONT)
+
+
+def test_rating_discrepancies_paginates(discrepancy_db_path):
+    discrepancies, total = rating_discrepancies(discrepancy_db_path, limit=1, offset=1)
+
+    assert total == 2
+    assert [d.name for d in discrepancies] == ["Steep Easy"]
+
+
+def test_rating_discrepancies_includes_difficulty_on_tier_upper_edge(
+    db_path, mountain_factory, trail_factory
+):
+    # 16.0 is already blue (trail_color's tiers are [low, high)), so it
+    # disagrees with "easy" even though it's 0 degrees past green's edge
+    trail = trail_factory(
+        trail_id="w1", name="Edge", difficulty=16.0, official_rating="easy"
+    )
+    mountain_factory(mountain_id="1", trails={"w1": trail}).to_db(db_path)
+
+    discrepancies, total = rating_discrepancies(db_path)
+
+    assert total == 1
+    assert (discrepancies[0].gap, discrepancies[0].difficulty_color) == (
+        0.0,
+        "royalblue",
+    )
+
+
+def test_rating_tier_agreement_counts_tiers_apart(
+    discrepancy_db_path, db_path, mountain_factory, trail_factory
+):
+    # discrepancy_db_path: Agrees (0 apart), Soft Expert (black vs red, 1),
+    # Steep Easy (blue vs green, 1); freeride/untagged/unnamed left out
+    far = trail_factory(
+        trail_id="w9", name="Far", difficulty=40.0, official_rating="novice"
+    )
+    mountain_factory(
+        mountain_id="2", name="Alta", state=State.UTAH, trails={"w9": far}
+    ).to_db(db_path)
+
+    assert rating_tier_agreement(discrepancy_db_path) == {0: 1, 1: 2, 2: 0, 3: 1}
