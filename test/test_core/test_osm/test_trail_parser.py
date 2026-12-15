@@ -1,5 +1,10 @@
 from core.osm.osm_processor import OSMProcessor
-from core.osm.trail_parser import identify_hikes, identify_lifts, identify_trails
+from core.osm.trail_parser import (
+    identify_hikes,
+    identify_lifts,
+    identify_trails,
+    normalize_name,
+)
 
 
 def test_identify_trails(osm_file):
@@ -125,6 +130,107 @@ def test_identify_trails_keeps_dual_tagged_trail_with_piste_name():
     }
 
     assert "w1" in identify_trails(ways, {})["trails"]
+
+
+def test_identify_trails_accepts_multi_value_piste_type():
+    ways = {
+        "w1": {"nodes": [1, 2], "tags": {"piste:type": "nordic;downhill"}},
+        "w2": {"nodes": [1, 2], "tags": {"piste:type": "downhill; snow_park"}},
+        "w3": {"nodes": [1, 2], "tags": {"piste:type": "nordic;hike"}},
+    }
+
+    trails = identify_trails(ways, {})["trails"]
+
+    assert set(trails) == {"w1", "w2"}
+    assert trails["w1"]["park"] is False
+    assert trails["w2"]["park"] is True
+
+
+def test_identify_trails_relation_with_multi_value_piste_type():
+    relations = {
+        "r1": {"members": ["w1"], "tags": {"piste:type": "downhill;nordic"}},
+        "r2": {"members": ["w2"], "tags": {"piste:type": "nordic;skitour"}},
+    }
+
+    assert set(identify_trails({}, relations)["relations"]) == {"r1"}
+
+
+def test_identify_trails_nordic_grooming_only_excludes_ambiguous_types():
+    # skating grooming on an explicitly downhill/park way describes a
+    # shared nordic use, not a nordic-only track -- keep it, groomed
+    grooming = "classic+skating"
+    ways = {
+        "w1": {
+            "nodes": [1, 2],
+            "tags": {"piste:type": "downhill", "piste:grooming": grooming},
+        },
+        "w2": {
+            "nodes": [1, 2],
+            "tags": {"piste:type": "nordic;downhill", "piste:grooming": grooming},
+        },
+        "w3": {
+            "nodes": [1, 2],
+            "tags": {"piste:type": "snow_park", "piste:grooming": grooming},
+        },
+        # "yes"/"traverse" with skating grooming is still read as nordic
+        "w4": {
+            "nodes": [1, 2],
+            "tags": {"piste:type": "yes", "piste:grooming": grooming},
+        },
+        "w5": {
+            "nodes": [1, 2],
+            "tags": {"piste:type": "traverse", "piste:grooming": "skating"},
+        },
+    }
+
+    trails = identify_trails(ways, {})["trails"]
+
+    assert set(trails) == {"w1", "w2", "w3"}
+    assert not any(trail["ungroomed"] for trail in trails.values())
+
+
+def test_normalize_name():
+    assert normalize_name("Inga’s Run") == "Inga's Run"
+    assert normalize_name("“Big” Chute – Upper") == '"Big" Chute - Upper'
+    assert normalize_name("  Upper  Lynx  ") == "Upper Lynx"
+    assert normalize_name(None) == ""
+    assert normalize_name("") == ""
+
+
+def test_identify_trails_normalizes_name_punctuation():
+    # The same run mapped with a curly apostrophe on one way and a straight
+    # one on the next must come out with identical names, or the merge
+    # passes (which compare names exactly) will leave it split
+    ways = {
+        "w1": {
+            "nodes": [1, 2],
+            "tags": {"piste:type": "downhill", "name": "Inga’s Run"},
+        },
+        "w2": {
+            "nodes": [2, 3],
+            "tags": {"piste:type": "downhill", "name": "Inga's Run"},
+        },
+    }
+
+    trails = identify_trails(ways, {})["trails"]
+
+    assert trails["w1"]["name"] == trails["w2"]["name"] == "Inga's Run"
+
+
+def test_identify_lifts_and_hikes_normalize_name_punctuation():
+    ways = {
+        "w1": {
+            "nodes": [1, 2],
+            "tags": {"aerialway": "chair_lift", "name": "Mary’s Double"},
+        },
+        "w2": {
+            "nodes": [1, 2],
+            "tags": {"piste:type": "hike", "name": "Ridge — Bootpack"},
+        },
+    }
+
+    assert identify_lifts(ways)["lifts"]["w1"]["name"] == "Mary's Double"
+    assert identify_hikes(ways, {})["hikes"]["w2"]["name"] == "Ridge - Bootpack"
 
 
 def test_identify_lifts_detachable_from_name():

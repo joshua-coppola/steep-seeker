@@ -108,6 +108,17 @@ input[type="number"]:disabled {
     color: red;
 }
 
+.refresh-status {
+    padding: .5rem .75rem;
+    border-left: 4px solid green;
+    background: #eef7ee;
+}
+
+.refresh-status-failed {
+    border-left-color: red;
+    background: #fbeeee;
+}
+
 #refresh {
     flex-direction: column;
     align-items: flex-start;

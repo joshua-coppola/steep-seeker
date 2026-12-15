@@ -1,3 +1,56 @@
+# Typographic punctuation folded to its plain ASCII form. Different OSM
+# editors (or the same trail edited years apart) spell the same name with
+# curly vs. straight quotes, and since names gate trail merging an exact
+# string mismatch would leave two segments of one run split apart.
+_NAME_PUNCTUATION = str.maketrans(
+    {
+        "\u2018": "'",  # left single quote
+        "\u2019": "'",  # right single quote / apostrophe
+        "\u201b": "'",  # single high-reversed-9 quote
+        "\u2032": "'",  # prime
+        "\u00b4": "'",  # acute accent, misused as an apostrophe
+        "`": "'",  # backtick, misused as an apostrophe
+        "\u201c": '"',  # left double quote
+        "\u201d": '"',  # right double quote
+        "\u2033": '"',  # double prime
+        "\u2013": "-",  # en dash
+        "\u2014": "-",  # em dash
+        "\u2010": "-",  # hyphen
+        "\u2011": "-",  # non-breaking hyphen
+        "\u00a0": " ",  # non-breaking space
+    }
+)
+
+
+def normalize_name(name: str | None) -> str:
+    """
+    Canonicalizes an OSM name: typographic quotes/dashes become their ASCII
+    equivalents and runs of whitespace collapse to a single space, so names
+    that differ only in punctuation style compare equal. None becomes "".
+    """
+    if not name:
+        return ""
+    return " ".join(name.translate(_NAME_PUNCTUATION).split())
+
+
+def piste_types(tags: dict) -> set[str]:
+    """
+    The set of values in a feature's piste:type tag. OSM uses ";" to list
+    several uses of one way (e.g. "nordic;downhill" for a run that's also
+    part of a cross-country loop), so the raw string can't be compared
+    against a single type directly.
+    """
+    return {value.strip() for value in tags.get("piste:type", "").split(";")} - {""}
+
+
+# piste:type values that make a way a downhill trail
+TRAIL_PISTE_TYPES = {"downhill", "traverse", "snow_park", "yes"}
+
+# piste:type values that unambiguously mean lift-served skiing, as opposed
+# to "traverse"/"yes", which nordic tracks are sometimes tagged with too
+DOWNHILL_PISTE_TYPES = {"downhill", "snow_park"}
+
+
 def identify_trails(ways, relations):
     """
     Accepts a dict of ways and relations and identifies the valid trails.
@@ -5,10 +58,12 @@ def identify_trails(ways, relations):
     """
     trails = {}
 
-    valid_types = {"downhill", "traverse", "snow_park", "yes"}
     invalid_name_substrings = ["tubing", "closed", "bike trail"]
     excluded_tags = {"disused", "abandoned", "proposed"}
-    invalid_grooming = {"skating", "scooter"}
+    # cross-country grooming -- marks a nordic track, unless the way is
+    # explicitly downhill too (a run shared with a nordic loop, where the
+    # grooming tag describes the nordic use)
+    nordic_grooming = {"skating", "scooter"}
     ungroomed_grooming = {"backcountry", "mogul", "no"}
 
     for way_id, way_values in ways.items():
@@ -16,9 +71,9 @@ def identify_trails(ways, relations):
 
         trail = {"id": way_id, "nodes": way_values.get("nodes")}
 
-        # Validation: skip invalid piste types
-        piste_type = tags.get("piste:type")
-        if piste_type not in valid_types:
+        # Validation: skip ways with no downhill piste type
+        types = piste_types(tags)
+        if not types & TRAIL_PISTE_TYPES:
             continue
 
         # Skip irrelevant features. A dual-tagged bike/ski trail
@@ -38,16 +93,10 @@ def identify_trails(ways, relations):
 
         # Extract name
 
-        name = tags.get("name")
-        piste_name = tags.get("piste:name")
-        if piste_name:
-            name = piste_name
-        if name:
-            if any(substr in name.lower() for substr in invalid_name_substrings):
-                continue
-            trail["name"] = name
-        else:
-            trail["name"] = ""
+        name = normalize_name(tags.get("piste:name") or tags.get("name"))
+        if name and any(substr in name.lower() for substr in invalid_name_substrings):
+            continue
+        trail["name"] = name
 
         # Official rating
         trail["official_rating"] = tags.get("piste:difficulty")
@@ -68,7 +117,9 @@ def identify_trails(ways, relations):
 
         # Ungroomed
         grooming = tags.get("piste:grooming", "")
-        if any(g in grooming for g in invalid_grooming):
+        if not types & DOWNHILL_PISTE_TYPES and any(
+            g in grooming for g in nordic_grooming
+        ):
             continue
         elif any(g in grooming for g in ungroomed_grooming):
             trail["ungroomed"] = True
@@ -76,7 +127,7 @@ def identify_trails(ways, relations):
             trail["ungroomed"] = False
 
         # Park
-        trail["park"] = piste_type == "snow_park" or "piste:halfpipe" in tags.get(
+        trail["park"] = "snow_park" in types or "piste:halfpipe" in tags.get(
             "man_made", ""
         )
 
@@ -106,8 +157,7 @@ def identify_trails(ways, relations):
             "type": tags.get("type"),
         }
 
-        piste_type = tags.get("piste:type")
-        if piste_type not in valid_types:
+        if not piste_types(tags) & TRAIL_PISTE_TYPES:
             continue
 
         trail_relations[relation_id] = trail_relation
@@ -140,7 +190,7 @@ def identify_hikes(ways, relations):
         if excluded_tags.intersection(tags):
             continue
 
-        name = tags.get("piste:name") or tags.get("name") or ""
+        name = normalize_name(tags.get("piste:name") or tags.get("name"))
         if name and any(substr in name.lower() for substr in invalid_name_substrings):
             continue
 
@@ -203,7 +253,7 @@ def identify_lifts(ways):
         lift = {
             "id": way_id,
             "nodes": way_values.get("nodes"),
-            "name": tags.get("name") or "",
+            "name": normalize_name(tags.get("name")),
         }
 
         # Check Validity

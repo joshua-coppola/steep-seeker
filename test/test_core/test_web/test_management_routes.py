@@ -3,6 +3,7 @@ import shutil
 import pytest
 from shapely import LineString
 
+from core.connectors.osm_api import OSMFetchError
 from core.datamodels.season_pass import Season_Pass
 from core.datamodels.state import State
 from core.osm import osm_processor
@@ -149,9 +150,9 @@ def test_management_bulk_operations_recalibrate_reports_summary(
 def test_management_bulk_operations_refresh_all_runs_stats_refresh_on_every_resort(
     management_client, db_path, refresh_setup, mountain_factory, share_images
 ):
-    # a second resort with no matching OSM file -- its stats_refresh should
-    # silently no-op (same as the single-resort page does for a missing
-    # file), not count as a failure
+    # a second resort with no matching OSM file -- its stats_refresh can't
+    # run, and is reported as a failure (with the reason) rather than
+    # quietly counted as refreshed
     mountain_factory(mountain_id="2", name="No File", state=State.VERMONT).to_db(
         db_path
     )
@@ -163,7 +164,8 @@ def test_management_bulk_operations_refresh_all_runs_stats_refresh_on_every_reso
 
     assert response.status_code == 200
     body = response.data.decode()
-    assert "Refreshed 2 of 2 resorts" in body
+    assert "Refreshed 1 of 2 resorts" in body
+    assert "No File, VT: Refresh failed: no local OSM file at" in body
 
     # Bolton Valley's local OSM file exists -> rebuilt from it
     bolton = Mountain.from_name("Bolton Valley", State.VERMONT, db_path)
@@ -1790,6 +1792,7 @@ def test_management_edit_resort_stats_refresh_missing_file_is_a_no_op(
     )
 
     assert response.status_code == 200
+    assert "Refresh failed: no local OSM file at" in response.data.decode()
     mountain = Mountain.from_name("Bolton Valley", State.VERMONT, db_path)
     assert "old-trail" in mountain.trails
     # a failed refresh leaves the existing map alone
@@ -1952,7 +1955,41 @@ def test_management_edit_resort_full_refresh_failed_fetch_leaves_mountain_unchan
 ):
     class FakeOSM:
         def get(self, bounding_box):
-            return None
+            raise OSMFetchError("Overpass rate limit hit (HTTP 429)")
+
+    monkeypatch.setattr(management_routes, "OSM", FakeOSM)
+    osm_path = refresh_setup["osm_dir"] / "VT" / "Bolton Valley.osm"
+    old_bytes = osm_path.read_bytes()
+
+    response = management_client.get(
+        "/management-edit-resort",
+        query_string={"q": "Bolton Valley, VT", "full_refresh": "True"},
+    )
+
+    assert response.status_code == 200
+    body = response.data.decode()
+    assert "refresh-status-failed" in body
+    assert (
+        "Refresh failed: couldn&#39;t pull a new OSM file: "
+        "Overpass rate limit hit (HTTP 429)." in body
+    )
+    mountain = Mountain.from_name("Bolton Valley", State.VERMONT, db_path)
+    assert "old-trail" in mountain.trails
+    # a failed fetch leaves the existing map and local file alone
+    assert refresh_setup["calls"]["create_map"] == 0
+    assert osm_path.read_bytes() == old_bytes
+    assert not refresh_setup["osm_old_dir"].exists()
+
+
+def test_management_edit_resort_full_refresh_reports_success(
+    management_client, db_path, refresh_setup, osm_file, monkeypatch
+):
+    with open(osm_file, "rb") as f:
+        fixture_bytes = f.read()
+
+    class FakeOSM:
+        def get(self, bounding_box):
+            return fixture_bytes
 
     monkeypatch.setattr(management_routes, "OSM", FakeOSM)
 
@@ -1961,11 +1998,74 @@ def test_management_edit_resort_full_refresh_failed_fetch_leaves_mountain_unchan
         query_string={"q": "Bolton Valley, VT", "full_refresh": "True"},
     )
 
-    assert response.status_code == 200
+    body = response.data.decode()
+    assert "refresh-status-failed" not in body
+    kb = round(len(fixture_bytes) / 1024)
+    assert (
+        f"Pulled a new OSM file ({kb} KB): 140 trails (was 1), 20 lifts (was 0). "
+        "Maps regenerated." in body
+    )
+
+
+def test_management_edit_resort_full_refresh_unusable_extract_restores_old_file(
+    management_client, db_path, refresh_setup, monkeypatch
+):
+    # an extract that parses to no trails (only a lift) -- the old local
+    # file must come back so it still matches what's in the DB
+    class FakeOSM:
+        def get(self, bounding_box):
+            return (
+                b'<osm version="0.6"><node id="1" lat="44.4" lon="-72.8"/>'
+                b'<node id="2" lat="44.5" lon="-72.8"/>'
+                b'<way id="3"><nd ref="1"/><nd ref="2"/>'
+                b'<tag k="aerialway" v="chair_lift"/></way></osm>'
+            )
+
+    monkeypatch.setattr(management_routes, "OSM", FakeOSM)
+    osm_path = refresh_setup["osm_dir"] / "VT" / "Bolton Valley.osm"
+    old_bytes = osm_path.read_bytes()
+
+    response = management_client.get(
+        "/management-edit-resort",
+        query_string={"q": "Bolton Valley, VT", "full_refresh": "True"},
+    )
+
+    body = response.data.decode()
+    assert (
+        "Refresh failed: pulled a new OSM file, but the OSM file has no trails "
+        "in it -- kept the previous file." in body
+    )
+    assert osm_path.read_bytes() == old_bytes
+    assert list((refresh_setup["osm_old_dir"] / "VT").iterdir()) == []
     mountain = Mountain.from_name("Bolton Valley", State.VERMONT, db_path)
     assert "old-trail" in mountain.trails
-    # a failed fetch leaves the existing map alone
     assert refresh_setup["calls"]["create_map"] == 0
+
+
+def test_management_edit_resort_full_refresh_unparseable_extract_reports_error(
+    management_client, db_path, refresh_setup, monkeypatch
+):
+    # e.g. a download cut off mid-stream -- osmium raises rather than
+    # parsing it; that surfaces as a status, not a 500
+    class FakeOSM:
+        def get(self, bounding_box):
+            return b'<osm><way id="1"><nd ref="1"/></way'
+
+    monkeypatch.setattr(management_routes, "OSM", FakeOSM)
+    osm_path = refresh_setup["osm_dir"] / "VT" / "Bolton Valley.osm"
+    old_bytes = osm_path.read_bytes()
+
+    response = management_client.get(
+        "/management-edit-resort",
+        query_string={"q": "Bolton Valley, VT", "full_refresh": "True"},
+    )
+
+    assert response.status_code == 200
+    body = response.data.decode()
+    assert "Refresh failed: unexpected error (RuntimeError:" in body
+    assert osm_path.read_bytes() == old_bytes
+    mountain = Mountain.from_name("Bolton Valley", State.VERMONT, db_path)
+    assert "old-trail" in mountain.trails
 
 
 def test_management_bulk_operations_lists_rating_discrepancies(

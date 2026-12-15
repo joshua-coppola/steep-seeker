@@ -33,6 +33,9 @@ Edit Resort
 
     {% if mountain %}
     <h2>{{mountain.name}}, {{mountain.state.value}}</h2>
+    {% if refresh_status %}
+    <p class="refresh-status{% if refresh_status.failed %} refresh-status-failed{% endif %}" role="status">{{ refresh_status.message }}</p>
+    {% endif %}
 {{ map_macros.overview(mountain, weather_modifier, share=False) }}
     <form id="refresh" class="search-form">
         <input type="hidden" name="q" id="q" value="{{mountain.name}}, {{mountain.state.value}}">

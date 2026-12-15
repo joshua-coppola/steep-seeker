@@ -29,6 +29,10 @@ from core.support.utils import (
 from core.support.weather_calibration import WeatherCalibration
 
 
+class NoTrailsError(ValueError):
+    """Raised by Mountain.from_osm when the OSM file yields no usable trails."""
+
+
 @dataclass
 class Mountain:
     """
@@ -444,9 +448,10 @@ class Mountain:
 
         Trails and lifts already owned by another mountain in db_path are
         dropped from the parse before any elevation lookup (see
-        _ids_owned_elsewhere).
+        _ids_owned_elsewhere). Raises NoTrailsError if no trails are left.
         """
         processor = OSMProcessor(filename, mountain_id=mountain_id)
+        had_trails = bool(processor.trails)
 
         for trail_id in Mountain._ids_owned_elsewhere(
             processor.trails,
@@ -461,6 +466,14 @@ class Mountain:
             processor.lifts, processor.mountain_id, "Lifts", LiftTable.lift_id, db_path
         ):
             del processor.lifts[lift_id]
+
+        # everything below (state, center, direction) is derived from the
+        # trails, and fails cryptically on an empty set
+        if not processor.trails:
+            raise NoTrailsError(
+                "the OSM file has no trails in it"
+                + (" that aren't already part of another resort" if had_trails else "")
+            )
 
         mountain = Mountain(
             mountain_id=processor.mountain_id,

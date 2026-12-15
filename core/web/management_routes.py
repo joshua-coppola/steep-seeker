@@ -1,3 +1,4 @@
+import logging
 import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -6,7 +7,7 @@ from flask import Blueprint, current_app, redirect, render_template, request, ur
 from rich.progress import track
 
 from core.connectors.elevation_api import Elevation
-from core.connectors.osm_api import OSM
+from core.connectors.osm_api import OSM, OSMFetchError
 from core.datamodels.season_pass import Season_Pass
 from core.datamodels.state import State
 from core.support.blacklist import (
@@ -16,7 +17,7 @@ from core.support.blacklist import (
 )
 from core.support.lift import Lift
 from core.support.maps import create_map, create_share_image, create_thumbnail
-from core.support.mountain import Mountain
+from core.support.mountain import Mountain, NoTrailsError
 from core.support.mountain_query import list_mountains
 from core.support.trail import Trail
 from core.support.trail_query import rating_discrepancies, rating_tier_agreement
@@ -55,6 +56,7 @@ SEASON_PASS_FORM_FIELDS = {
 }
 
 management_web = Blueprint("management_web", __name__)
+logger = logging.getLogger(__name__)
 
 # the public nav plus a Management link -- kept separate from
 # core.web.routes.nav_links so the public app (app_new.py) never shows a
@@ -458,6 +460,28 @@ def _fill_cached_lift_details(
             lift.heating = heating
 
 
+class RefreshError(Exception):
+    """
+    A stats/full refresh that couldn't run. The message is a short,
+    lowercase reason ("no local OSM file at ...") shown to the admin in
+    the edit page's refresh status and the bulk refresh failure list.
+    """
+
+
+@dataclass
+class RefreshResult:
+    """
+    What _apply_refresh did: the (possibly reloaded) mountain to keep
+    rendering with, and a status message for the admin -- None when no
+    refresh was requested at all. failed is set when a requested
+    stats/full refresh couldn't run, in which case the DB was left as is.
+    """
+
+    mountain: Mountain
+    message: str | None = None
+    failed: bool = False
+
+
 def _rebuild_from_osm_file(
     mountain: Mountain,
     osm_path: str,
@@ -465,7 +489,7 @@ def _rebuild_from_osm_file(
     ignore_areas: bool = False,
     blacklist_areas: bool = False,
     preserve_modifiers: bool = False,
-) -> Mountain | None:
+) -> Mountain:
     """
     Re-parses the given local OSM file into a fresh trail/lift set for
     the mountain (reusing its existing mountain_id so the reload attaches
@@ -484,23 +508,26 @@ def _rebuild_from_osm_file(
     _snapshot_modifiers/_fill_cached_modifiers and
     _snapshot_lift_details/_fill_cached_lift_details.
 
-    Returns None (leaving the DB untouched) if the file is missing or the
-    parse comes back with zero trails, since rebuilding from an empty or
-    failed parse would wipe out real data.
+    Raises RefreshError (leaving the DB untouched) if the file is missing
+    or the parse comes back with zero trails, since rebuilding from an
+    empty or failed parse would wipe out real data.
     """
     if not os.path.exists(osm_path):
-        return None
+        raise RefreshError(f"no local OSM file at {osm_path}")
 
     cached_modifiers = _snapshot_modifiers(mountain) if preserve_modifiers else {}
     cached_lift_details = _snapshot_lift_details(mountain) if preserve_modifiers else {}
 
-    refreshed = Mountain.from_osm(
-        osm_path,
-        season_passes=mountain.season_passes,
-        url=mountain.url,
-        mountain_id=mountain.mountain_id,
-        db_path=db_path,
-    )
+    try:
+        refreshed = Mountain.from_osm(
+            osm_path,
+            season_passes=mountain.season_passes,
+            url=mountain.url,
+            mountain_id=mountain.mountain_id,
+            db_path=db_path,
+        )
+    except NoTrailsError as exc:
+        raise RefreshError(str(exc)) from exc
 
     # keep the map orientation the mountain already had -- it's only
     # meant to change when an admin explicitly rotates the map, not as a
@@ -508,17 +535,21 @@ def _rebuild_from_osm_file(
     # geometry
     refreshed.direction = mountain.direction
 
+    if not refreshed.trails:
+        raise RefreshError("the OSM file has no trails in it")
+
     if ignore_areas:
         area_trail_ids = [
             trail_id for trail_id, trail in refreshed.trails.items() if trail.area
         ]
+        if len(area_trail_ids) == len(refreshed.trails):
+            raise RefreshError(
+                "every trail in the OSM file is an area, and Ignore Areas is on"
+            )
         for trail_id in area_trail_ids:
             if blacklist_areas:
                 add_to_blacklist(mountain.mountain_id, trail_id, db_path)
             del refreshed.trails[trail_id]
-
-    if not refreshed.trails:
-        return None
 
     blacklist = blacklisted_ids(mountain.mountain_id, db_path)
     refreshed.trails = {
@@ -544,15 +575,15 @@ def _rebuild_from_osm_file(
     return refreshed
 
 
-def _archive_osm_file(osm_path: str) -> None:
+def _archive_osm_file(osm_path: str) -> str | None:
     """
     Moves an existing OSM file aside into data/osm-old/<state>/, named
     with its last-modified date, before it gets overwritten by a fresh
-    extract. A no-op if there's no existing file to archive (e.g. the
-    very first full refresh).
+    extract. Returns where it was moved to, or None (a no-op) if there's
+    no existing file to archive (e.g. the very first full refresh).
     """
     if not os.path.exists(osm_path):
-        return
+        return None
 
     state_dir, filename = os.path.split(osm_path)
     state = os.path.basename(state_dir)
@@ -560,7 +591,9 @@ def _archive_osm_file(osm_path: str) -> None:
 
     archive_dir = os.path.join(OSM_OLD_DIR, state)
     os.makedirs(archive_dir, exist_ok=True)
-    os.replace(osm_path, os.path.join(archive_dir, f"{old_date} {filename}"))
+    archive_path = os.path.join(archive_dir, f"{old_date} {filename}")
+    os.replace(osm_path, archive_path)
+    return archive_path
 
 
 def _full_refresh(
@@ -570,7 +603,7 @@ def _full_refresh(
     ignore_areas: bool = False,
     blacklist_areas: bool = False,
     preserve_modifiers: bool = False,
-) -> Mountain | None:
+) -> tuple[Mountain, int]:
     """
     Fetches a brand-new OSM extract from Overpass for a bounding box
     covering the mountain's current trails/lifts (padded outward by
@@ -578,29 +611,57 @@ def _full_refresh(
     boundary), archives the existing local OSM file and replaces it with
     the new extract, then rebuilds trails/lifts/stats from that new file
     the same way a stats refresh does -- "ignore_areas", "blacklist_areas",
-    and "preserve_modifiers" apply here too.
+    and "preserve_modifiers" apply here too. Returns the rebuilt mountain
+    and the size of the new extract in bytes.
 
-    Returns None (leaving the DB and local file untouched) if the fetch
-    fails.
+    Raises RefreshError, with the reason, if the fetch fails (leaving the
+    DB and local file untouched) or the rebuild from the new extract does
+    (the previous local file is put back, so it still matches the DB).
     """
     geometries = [trail.geometry for trail in mountain.trails.values()] + [
         lift.geometry for lift in mountain.lifts.values()
     ]
     bbox = get_bounding_box(geometries, padding=size_increase)
 
-    extract = OSM().get(bbox)
-    if extract is None:
-        return None
+    try:
+        extract = OSM().get(bbox)
+    except OSMFetchError as exc:
+        raise RefreshError(f"couldn't pull a new OSM file: {exc}") from exc
 
     osm_path = os.path.join(OSM_DIR, mountain.state.value, f"{mountain.name}.osm")
-    _archive_osm_file(osm_path)
+    archive_path = _archive_osm_file(osm_path)
     os.makedirs(os.path.dirname(osm_path), exist_ok=True)
     with open(osm_path, "wb") as f:
         f.write(extract)
 
-    return _rebuild_from_osm_file(
-        mountain, osm_path, db_path, ignore_areas, blacklist_areas, preserve_modifiers
-    )
+    try:
+        rebuilt = _rebuild_from_osm_file(
+            mountain,
+            osm_path,
+            db_path,
+            ignore_areas,
+            blacklist_areas,
+            preserve_modifiers,
+        )
+    except Exception as exc:
+        if archive_path is not None:
+            os.replace(archive_path, osm_path)
+        else:
+            os.remove(osm_path)
+        if isinstance(exc, RefreshError):
+            raise RefreshError(
+                f"pulled a new OSM file, but {exc} -- kept the previous file"
+            ) from exc
+        raise
+
+    return rebuilt, len(extract)
+
+
+def _count_change(label: str, before: int, after: int) -> str:
+    """ "140 trails (was 138)", or just "140 trails" if unchanged."""
+    if before == after:
+        return f"{after} {label}"
+    return f"{after} {label} (was {before})"
 
 
 def _apply_refresh(
@@ -613,16 +674,17 @@ def _apply_refresh(
     ignore_areas: bool = False,
     blacklist_areas: bool = False,
     preserve_modifiers: bool = False,
-) -> Mountain:
+) -> RefreshResult:
     """
     Applies whichever refresh variant(s) were requested, returning the
-    (possibly reloaded) mountain to keep rendering with. full_refresh
-    takes priority over stats_refresh if both are somehow requested at
-    once. Shared by the single-resort edit page (options sourced from its
-    query string) and the bulk-operations "refresh all resorts" action
-    (options sourced from its POST form, minus size_increase/ignore_areas/
-    blacklist_areas, which are resort-specific curation choices that don't
-    generalize across the whole population).
+    (possibly reloaded) mountain to keep rendering with plus a status
+    message saying what happened -- including, for a stats/full refresh
+    that couldn't run, why. full_refresh takes priority over stats_refresh
+    if both are somehow requested at once. Shared by the single-resort edit
+    page (options sourced from its query string) and the bulk-operations
+    "refresh all resorts" action (options sourced from its POST form, minus
+    size_increase/ignore_areas/blacklist_areas, which are resort-specific
+    curation choices that don't generalize across the whole population).
 
     The map/thumbnail are only regenerated when a refresh actually
     changed something: map_refresh always regenerates it (there's
@@ -630,40 +692,66 @@ def _apply_refresh(
     (missing file, failed fetch, empty parse) leaves the existing map
     alone rather than re-rendering unchanged data.
     """
+    messages = []
+    failed = False
     refreshed = None
 
-    if full_refresh:
-        refreshed = _full_refresh(
-            mountain,
-            db_path,
-            size_increase,
-            ignore_areas,
-            blacklist_areas,
-            preserve_modifiers,
-        )
-    elif stats_refresh:
-        osm_path = os.path.join(OSM_DIR, mountain.state.value, f"{mountain.name}.osm")
-        refreshed = _rebuild_from_osm_file(
-            mountain,
-            osm_path,
-            db_path,
-            ignore_areas,
-            blacklist_areas,
-            preserve_modifiers,
+    try:
+        if full_refresh:
+            refreshed, n_bytes = _full_refresh(
+                mountain,
+                db_path,
+                size_increase,
+                ignore_areas,
+                blacklist_areas,
+                preserve_modifiers,
+            )
+            source = f"Pulled a new OSM file ({max(1, round(n_bytes / 1024))} KB)"
+        elif stats_refresh:
+            osm_path = os.path.join(
+                OSM_DIR, mountain.state.value, f"{mountain.name}.osm"
+            )
+            refreshed = _rebuild_from_osm_file(
+                mountain,
+                osm_path,
+                db_path,
+                ignore_areas,
+                blacklist_areas,
+                preserve_modifiers,
+            )
+            source = "Rebuilt from the local OSM file"
+    except RefreshError as exc:
+        failed = True
+        messages.append(f"Refresh failed: {exc}.")
+    except Exception as exc:
+        # e.g. osmium choking on a truncated extract, or the elevation /
+        # weather APIs failing mid-rebuild -- the DB is only written at the
+        # very end of a rebuild, so it's still untouched here
+        logger.exception("Refresh of %s failed", mountain.name)
+        failed = True
+        messages.append(
+            f"Refresh failed: unexpected error ({type(exc).__name__}: {exc})."
         )
 
     if refreshed is not None:
+        messages.append(
+            f"{source}: "
+            f"{_count_change('trails', len(mountain.trails), len(refreshed.trails))}, "
+            f"{_count_change('lifts', len(mountain.lifts), len(refreshed.lifts))}."
+        )
         mountain = refreshed
+
+    if refreshed is not None or map_refresh:
         create_map(mountain)
         create_share_image(mountain)
         create_thumbnail(mountain)
+        messages.append("Maps regenerated.")
 
-    if map_refresh:
-        create_map(mountain)
-        create_share_image(mountain)
-        create_thumbnail(mountain)
-
-    return mountain
+    return RefreshResult(
+        mountain=mountain,
+        message=" ".join(messages) or None,
+        failed=failed,
+    )
 
 
 def _delete_resort(mountain: Mountain, db_path: str) -> None:
@@ -917,7 +1005,7 @@ def _bulk_refresh(
             if mountain is None:
                 continue
             try:
-                _apply_refresh(
+                result = _apply_refresh(
                     mountain,
                     db_path,
                     full_refresh=full_refresh,
@@ -925,7 +1013,12 @@ def _bulk_refresh(
                     map_refresh=map_refresh,
                     preserve_modifiers=preserve_modifiers,
                 )
-                refreshed += 1
+                if result.failed:
+                    failures.append(
+                        f"{mountain.name}, {mountain.state.value}: {result.message}"
+                    )
+                else:
+                    refreshed += 1
             except Exception as exc:  # noqa: BLE001 - one bad resort shouldn't stop the batch
                 failures.append(f"{mountain.name}, {mountain.state.value}: {exc}")
     finally:
@@ -999,6 +1092,7 @@ def management_edit_resort():
     query = (request.args.get("q") or "").strip()
     mountain = _load_mountain(query, db_path)
     search_error = None
+    refresh_status = None
     if query and mountain is None:
         # typed into the search box without picking a suggestion: still
         # loads if it narrows to one resort, matched like /compare's picker
@@ -1019,7 +1113,7 @@ def management_edit_resort():
             _delete_resort(mountain, db_path)
             mountain = None
         else:
-            mountain = _apply_refresh(
+            refresh = _apply_refresh(
                 mountain,
                 db_path,
                 full_refresh=bool(request.args.get("full_refresh")),
@@ -1030,6 +1124,9 @@ def management_edit_resort():
                 blacklist_areas=bool(request.args.get("blacklist_areas")),
                 preserve_modifiers=bool(request.args.get("preserve_modifiers")),
             )
+            mountain = refresh.mountain
+            if refresh.message:
+                refresh_status = refresh
             _apply_mountain_edits(mountain, db_path)
             _apply_rotate(mountain, db_path)
             _apply_trail_edit(mountain, db_path)
@@ -1087,6 +1184,7 @@ def management_edit_resort():
         resorts=resorts,
         resort_options=resort_options,
         search_error=search_error,
+        refresh_status=refresh_status,
         mountain=mountain,
         season_pass_values=season_pass_values,
         blacklist=blacklist,
