@@ -1,6 +1,22 @@
+import re
+import time
 from typing import ClassVar
 
 import requests
+
+
+class OSMFetchError(Exception):
+    """
+    Raised when Overpass doesn't hand back a usable extract. The message is
+    a short, human-readable reason meant to be shown directly to an admin
+    (e.g. on the management edit-resort page).
+    """
+
+
+# Overpass reports query-time failures (timeouts, out of memory) as a
+# <remark> inside an otherwise well-formed 200 response, rather than via
+# the HTTP status -- the response is truncated at the point it failed
+_REMARK = re.compile(rb"<remark>\s*(.*?)\s*</remark>", re.DOTALL)
 
 
 class OSM:
@@ -10,11 +26,23 @@ class OSM:
     HEADERS: ClassVar[dict[str, str]] = {
         "User-Agent": "SteepSeeker/1.0 (+https://steepseeker.com)"
     }
+    ATTEMPTS = 3
+    # seconds to wait before each retry -- long enough for a busy or
+    # restarting server to recover, without stalling a refresh for minutes
+    RETRY_DELAYS = (5, 15)
+    # transient server-side failures, worth another try: 502/503 come from
+    # the proxy in front of Overpass when the backend is overloaded or
+    # restarting, 504 is Overpass's own "server busy / query timed out"
+    RETRYABLE_STATUSES: ClassVar[dict[int, str]] = {
+        502: "Overpass's server is down or restarting (HTTP 502)",
+        503: "Overpass's server is unavailable (HTTP 503)",
+        504: "Overpass timed out (HTTP 504)",
+    }
 
     def __init__(self, timeout: int = 60):
         self.timeout = timeout
 
-    def get(self, bounding_box: str) -> bytes | None:
+    def get(self, bounding_box: str) -> bytes:
         """
         Fetch a raw OSM XML extract for the given bounding box
         ("min_lon,min_lat,max_lon,max_lat"), filtered server-side to just
@@ -26,9 +54,12 @@ class OSM:
         Verified against real resorts (including one with relation-merged
         trails): identical parsed trails/lifts, 16-27x smaller download.
 
-        Retries up to 3 times on a 504 (Overpass's usual response when a
-        request times out server-side), and gives up immediately on any
-        other non-200 status. Returns None on failure.
+        Makes up to ATTEMPTS tries, pausing RETRY_DELAYS between them, on
+        a RETRYABLE_STATUSES response (502/503/504) or a client-side
+        timeout / dropped connection, and gives up immediately on any other
+        non-200 status. Raises OSMFetchError, with the reason, if no usable extract
+        came back -- including a 200 whose body carries an Overpass runtime
+        error, or one with no ways in it at all.
         """
         min_lon, min_lat, max_lon, max_lat = bounding_box.split(",")
         # Overpass QL's (bbox) filter is (south,west,north,east), unlike
@@ -44,16 +75,54 @@ class OSM:
             "out body;"
         )
 
-        for _ in range(3):
-            response = requests.post(
-                self.BASE_URL,
-                data={"data": query},
-                timeout=self.timeout,
-                headers=self.HEADERS,
-            )
-            if response.status_code == 200:
-                return response.content
-            if response.status_code != 504:
-                return None
+        last_failure = ""
+        for attempt in range(self.ATTEMPTS):
+            if attempt:
+                time.sleep(self.RETRY_DELAYS[min(attempt, len(self.RETRY_DELAYS)) - 1])
+            try:
+                response = requests.post(
+                    self.BASE_URL,
+                    data={"data": query},
+                    # a little longer than the server-side [timeout:], so
+                    # Overpass gets to report its own timeout first
+                    timeout=self.timeout + 10,
+                    headers=self.HEADERS,
+                )
+            except requests.Timeout:
+                last_failure = f"no response from Overpass within {self.timeout + 10}s"
+                continue
+            except requests.ConnectionError as exc:
+                last_failure = (
+                    f"couldn't connect to Overpass ({exc.__class__.__name__})"
+                )
+                continue
 
-        return None
+            if response.status_code in self.RETRYABLE_STATUSES:
+                last_failure = self.RETRYABLE_STATUSES[response.status_code]
+                continue
+            if response.status_code != 200:
+                raise OSMFetchError(self._status_reason(response))
+
+            return self._check_content(response.content)
+
+        raise OSMFetchError(f"{last_failure}, gave up after {self.ATTEMPTS} attempts")
+
+    @staticmethod
+    def _status_reason(response) -> str:
+        if response.status_code == 429:
+            return "Overpass rate limit hit (HTTP 429) -- wait a minute and try again"
+        if response.status_code == 400:
+            return "Overpass rejected the query (HTTP 400) -- check the bounding box"
+        return f"Overpass returned HTTP {response.status_code}"
+
+    @staticmethod
+    def _check_content(content: bytes) -> bytes:
+        remark = _REMARK.search(content)
+        if remark and b"error" in remark.group(1).lower():
+            detail = remark.group(1).decode("utf-8", "replace")
+            raise OSMFetchError(f"Overpass reported an error: {detail}")
+        if b"<way " not in content:
+            raise OSMFetchError(
+                "the extract has no trails or lifts -- is the bounding box right?"
+            )
+        return content

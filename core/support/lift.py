@@ -1,9 +1,10 @@
+import sqlite3
 from dataclasses import dataclass, fields
 from typing import Self
 
 from shapely import LineString, wkt
 
-from core.connectors.database import DATABASE_PATH, cursor, db_id
+from core.connectors.database import DATABASE_PATH, cursor, db_id, reuse_cursor
 from core.datamodels.database import LiftTable
 from core.support.lift_icons import LiftIcon, lift_icons
 from core.support.utils import meters_to_feet, round_feet, round_geometry_precision
@@ -80,9 +81,13 @@ class Lift:
 
         return Lift(**result)
 
-    def to_db(self, db_path: str = DATABASE_PATH) -> None:
+    def to_db(
+        self, db_path: str = DATABASE_PATH, cur: sqlite3.Connection | None = None
+    ) -> None:
         """
-        Updates DB record with the values in the dataclass
+        Updates DB record with the values in the dataclass. Pass cur to write
+        inside a caller's open connection (Mountain.to_db saves every trail
+        and lift in one transaction) instead of opening and committing one.
         """
         # occupancy/capacity/detachable/bubble/heating come from OSM tags
         # that many lifts simply aren't tagged with
@@ -103,7 +108,7 @@ class Lift:
         if len(missing_fields) > 0:
             raise ValueError(f"The following fields are missing: {missing_fields}")
 
-        with cursor(db_path=db_path) as cur:
+        with reuse_cursor(cur, db_path) as conn:
             query = f"""
                 INSERT INTO Lifts (
                     {LiftTable.lift_id},
@@ -150,7 +155,7 @@ class Lift:
                 self.vertical,
                 self.average_slope,
             )
-            cur.execute(query, params)
+            conn.execute(query, params)
 
     def delete_from_db(lift_id: str, db_path: str = DATABASE_PATH) -> None:
         """

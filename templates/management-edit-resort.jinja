@@ -9,17 +9,20 @@ Edit Resort
 {{ map_macros.leaflet_assets() }}
 <link href="{{ asset_url('/map_shared.css') }}" rel="stylesheet" />
 <link href="{{ asset_url('/management-edit-resort.css') }}" rel="stylesheet" />
+<link href="{{ asset_url('/autocomplete.css') }}" rel="stylesheet" />
+<script src="{{ asset_url('/autocomplete.js') }}"></script>
 {% endblock pagehead %}
 
 {% block insideContent %}
     <form id="search-form" class="search-form">
-        <select id="search" name="q" type="search">
-            <option value="" disabled selected>Select Resort</option>
-            {% for resort in resorts %}
-            <option value="{{resort}}">{{resort}}</option>
-            {% endfor %}
-        </select>
+        {# suggests resorts as you type (autocomplete.js), like the public
+           search box; picking one fills in the "Name, ST" that q takes, and
+           typed text that narrows to one resort loads it too #}
+        <input id="search" name="q" type="search" placeholder="Search resorts"
+            data-autocomplete="resort-options" required />
+        <script type="application/json" id="resort-options">{{ resort_options | tojson }}</script>
         <input class="button-cta" id="submit" type="submit" value="Search" />
+        {% if search_error %}<span class="search-error">{{ search_error }}</span>{% endif %}
     </form>
     {% if next_mountain %}
     <form id="next_mountain" class="search-form">
@@ -30,6 +33,9 @@ Edit Resort
 
     {% if mountain %}
     <h2>{{mountain.name}}, {{mountain.state.value}}</h2>
+    {% if refresh_status %}
+    <p class="refresh-status{% if refresh_status.failed %} refresh-status-failed{% endif %}" role="status">{{ refresh_status.message }}</p>
+    {% endif %}
 {{ map_macros.overview(mountain, weather_modifier, share=False) }}
     <form id="refresh" class="search-form">
         <input type="hidden" name="q" id="q" value="{{mountain.name}}, {{mountain.state.value}}">
@@ -189,6 +195,29 @@ Edit Resort
         </span>
         <input class="button-cta" id="submit" type="submit" value="Delete Resort" />
     </form>
+    {# trail/lift ids a refresh skips (blacklisted when deleted with the
+       blacklist box checked, or by "Blacklist Ignored Areas"). Only the OSM
+       id is stored, so each links to its openstreetmap.org page #}
+    <div class="mountain-section blacklist-section">
+        <h2>Blacklisted Items ({{ blacklist | length }})</h2>
+        {% if blacklist %}
+        <p class="blacklist-note">Un-blacklisted items come back on the next refresh.</p>
+        <ul>
+            {% for item in blacklist %}
+            <li>
+                {% if item.url %}<a href="{{ item.url }}" target="_blank" rel="noopener">{{ item.id }}</a>{% else %}{{ item.id }}{% endif %}
+                <form class="unblacklist-form">
+                    <input type="hidden" name="q" value="{{mountain.name}}, {{mountain.state.value}}">
+                    <input type="hidden" name="unblacklist" value="{{ item.id }}">
+                    <input class="button-cta2" type="submit" value="Un-blacklist" />
+                </form>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p>Nothing is blacklisted at this resort.</p>
+        {% endif %}
+    </div>
 {{ map_macros.trail_list(trails, selectable=True) }}
 {{ map_macros.lift_list(lifts, selectable=True) }}
 {{ map_macros.hike_list(lifts, selectable=True) }}

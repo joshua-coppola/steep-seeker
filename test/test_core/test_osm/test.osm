@@ -22202,7 +22202,7 @@
     <tag k="name" v="INVALID"/>
     <tag k="piste:difficulty" v="easy"/>
     <tag k="piste:grooming" v="skating"/>
-    <tag k="piste:type" v="downhill"/>
+    <tag k="piste:type" v="yes"/>
   </way>
   <way id="5" version="3" timestamp="2022-08-26T15:16:35Z" changeset="125412007" uid="936117" user="A Hall">
     <nd ref="2630140274"/>
