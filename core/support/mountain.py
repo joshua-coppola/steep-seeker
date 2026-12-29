@@ -29,6 +29,10 @@ from core.support.utils import (
 from core.support.weather_calibration import WeatherCalibration
 
 
+class NoTrailsError(ValueError):
+    """Raised by Mountain.from_osm when the OSM file yields no usable trails."""
+
+
 @dataclass
 class Mountain:
     """
@@ -287,11 +291,14 @@ class Mountain:
             )
             cur.execute(query, params)
 
-        for trail_id in self.trails:
-            self.trails[trail_id].to_db(db_path)
+            # same connection, so the mountain and all of its trails/lifts
+            # land in one commit (a large resort used to pay for hundreds),
+            # and a trail failing validation leaves none of it half-written
+            for trail in self.trails.values():
+                trail.to_db(db_path, cur=cur)
 
-        for lift_id in self.lifts:
-            self.lifts[lift_id].to_db(db_path)
+            for lift in self.lifts.values():
+                lift.to_db(db_path, cur=cur)
 
     def recalculate_stats(self) -> None:
         """
@@ -441,9 +448,10 @@ class Mountain:
 
         Trails and lifts already owned by another mountain in db_path are
         dropped from the parse before any elevation lookup (see
-        _ids_owned_elsewhere).
+        _ids_owned_elsewhere). Raises NoTrailsError if no trails are left.
         """
         processor = OSMProcessor(filename, mountain_id=mountain_id)
+        had_trails = bool(processor.trails)
 
         for trail_id in Mountain._ids_owned_elsewhere(
             processor.trails,
@@ -458,6 +466,14 @@ class Mountain:
             processor.lifts, processor.mountain_id, "Lifts", LiftTable.lift_id, db_path
         ):
             del processor.lifts[lift_id]
+
+        # everything below (state, center, direction) is derived from the
+        # trails, and fails cryptically on an empty set
+        if not processor.trails:
+            raise NoTrailsError(
+                "the OSM file has no trails in it"
+                + (" that aren't already part of another resort" if had_trails else "")
+            )
 
         mountain = Mountain(
             mountain_id=processor.mountain_id,

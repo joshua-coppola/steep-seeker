@@ -8,6 +8,7 @@ Bulk Operations
 <link href="{{ asset_url('/interactive-map.css') }}" rel="stylesheet" />
 <link href="{{ asset_url('/map_shared.css') }}" rel="stylesheet" />
 <link href="{{ asset_url('/management-edit-resort.css') }}" rel="stylesheet" />
+<link href="{{ asset_url('/trail_rankings.css') }}" rel="stylesheet" />
 {% endblock pagehead %}
 
 {% block insideContent %}
@@ -63,3 +64,83 @@ Bulk Operations
     </p>
     {% endif %}
 {% endblock insideContent %}
+
+{% block floatingContent %}
+{# the main panel: trails whose SteepSeeker rating and official (OSM
+   piste:difficulty) rating disagree most -- how many degrees the rating
+   falls outside the official rating's tier, so freeride and unrated trails
+   are left out (see rating_discrepancies) -- in the trail rankings page's
+   title and table format (trail_rankings.css). Each links to the edit page with the trail
+   selected, to check or fix it #}
+{% macro pager() %}
+    <div class="links">
+        {% if 'prev' in pages %}
+        <div class="column-left">
+            <a class="button-cta2" href="{{pages.prev}}">&#x25C0; Previous Page</a>
+        </div>
+        {% endif %}
+        {% if 'next' in pages %}
+        <div class="column-right">
+            <a class="button-cta2" href="{{pages.next}}">Next Page &#x25B6;</a>
+        </div>
+        {% endif %}
+    </div>
+{% endmacro %}
+<section class="map-pane management-main">
+    <h1>Rating Discrepancies</h1>
+    {# how far apart the two ratings' tiers are, across every trail the
+       table below considers (rating_tier_agreement) #}
+    {% set agreement_total = tier_agreement.values() | sum %}
+    <div class="trail-table agreement-table">
+        <table>
+            <tr>
+                <th>Difference</th>
+                <th>Trails</th>
+                <th>Share</th>
+            </tr>
+            {% for distance, label in [(3, "3+ ratings apart"), (2, "2 ratings apart"), (1, "1 rating apart"), (0, "Same rating")] %}
+            <tr>
+                <td>{{ label }}</td>
+                <td>{{ "{:,}".format(tier_agreement[distance]) }}</td>
+                <td>{{ "%.1f" | format(100 * tier_agreement[distance] / agreement_total) if agreement_total else 0 }}%</td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+    {{ pager() }}
+    <div class="trail-table">
+        <table>
+            <tr>
+                <th>Trail Name</th>
+                <th>Resort</th>
+                <th>State</th>
+                <th>SteepSeeker</th>
+                <th>Official</th>
+            </tr>
+            {% for trail in discrepancies %}
+            {% set edit_url = "/management-edit-resort?" ~ {"q": trail.resort_name ~ ", " ~ trail.state.value, "select": "trail:" ~ trail.trail_id} | urlencode %}
+            <tr>
+                <td>
+                    <p>{{pages.offset + loop.index}}. <a href="{{ edit_url }}">{{trail.name}}</a>
+                        {% if trail.gladed %}<span class="icon gladed"></span>{% endif %}
+                        {% if trail.ungroomed %}<span class="icon ungroomed"></span>{% endif %}
+                        {% if trail.hazardous %}<span class="icon hazardous"></span>{% endif %}
+                    </p>
+                </td>
+                <td><a href="{{ edit_url }}">{{trail.resort_name}}</a></td>
+                <td>{{trail.state.value}}</td>
+                <td>
+                    <span class="icon difficulty-{{ trail.difficulty_color }}"></span>
+                    {{trail.difficulty}}
+                </td>
+                <td>
+                    <span class="icon difficulty-{{ trail.official_color }}"></span>
+                    {{trail.official_rating}}
+                </td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+    {{ pager() }}
+</section>
+{% endblock floatingContent %}

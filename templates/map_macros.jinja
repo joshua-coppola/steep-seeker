@@ -179,18 +179,17 @@ select and zoom to that trail/lift on the map.
      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
      crossorigin=""></script>
 
-<script type="text/javascript" src="https://cdn.jsdelivr.net/gh/makinacorpus/Leaflet.GeometryUtil@master/src/leaflet.geometryutil.js">
-</script>
+{# vendored rather than CDN-loaded; see static/vendor/README.md #}
+<script type="text/javascript" src="{{ asset_url('/vendor/leaflet.geometryutil/leaflet.geometryutil.js') }}"></script>
 
-<script type="text/javascript" src="https://cdn.jsdelivr.net/gh/makinacorpus/Leaflet.AlmostOver@master/src/leaflet.almostover.js">
-</script>
+<script type="text/javascript" src="{{ asset_url('/vendor/leaflet.almostover/leaflet.almostover.js') }}"></script>
 
 <link href="{{ asset_url('/interactive-map.css') }}" rel="stylesheet" />
 
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.locatecontrol/dist/L.Control.Locate.min.css" />
-<script src="https://cdn.jsdelivr.net/npm/leaflet.locatecontrol/dist/L.Control.Locate.min.js" charset="utf-8"></script>
+<link rel="stylesheet" href="{{ asset_url('/vendor/leaflet.locatecontrol/L.Control.Locate.min.css') }}" />
+<script src="{{ asset_url('/vendor/leaflet.locatecontrol/L.Control.Locate.min.js') }}" charset="utf-8"></script>
 
-<script src="https://unpkg.com/leaflet-rotate@0.2.8/dist/leaflet-rotate-src.js"></script>
+<script src="{{ asset_url('/vendor/leaflet-rotate/leaflet-rotate-src.js') }}"></script>
 
 <script src="{{ asset_url('/leaflet.textpath.js') }}"></script>
 

@@ -14,8 +14,8 @@ main {
 
 /* same look as panes.css's .pane. #content and .hero-text (a flex item of
    #content) both default to a minimum width of their content's, which for
-   the hero-links grid is 3 buttons across; min-width: 0 lets them shrink to
-   the screen so the grid can reflow to 2 across or stacked */
+   the hero-links grid is 2 buttons across; min-width: 0 lets them shrink to
+   the screen so the grid can reflow to stacked */
 #content {
     flex: 1;
     min-width: 0;
@@ -93,12 +93,13 @@ img {
     max-width: 100%;
 }
 
-/* the three hero buttons in equal-width columns that reflow between 3 across,
-   2 across, and stacked as space allows; each column is at least wide enough
-   for the longest label, and the group is capped at the paragraph's width */
+/* the four hero buttons in equal-width columns: 2x2, stacked when there
+   isn't room for two. Each column is at least wide enough for the longest
+   label, and at least half the row (less the gap) so it never goes 3 across
+   and orphans the fourth; the group is capped at the paragraph's width */
 .hero-links {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(max(230px, calc((100% - 16px) / 2)), 1fr));
     gap: 16px;
     max-width: 65ch;
 }

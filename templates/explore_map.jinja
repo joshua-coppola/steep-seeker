@@ -18,8 +18,8 @@ A map of US ski resorts, colored by standardized difficulty. Filter by season pa
      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
      crossorigin=""></script>
 
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet.locatecontrol/dist/L.Control.Locate.min.css" />
-<script src="https://cdn.jsdelivr.net/npm/leaflet.locatecontrol/dist/L.Control.Locate.min.js" charset="utf-8"></script>
+<link rel="stylesheet" href="{{ asset_url('/vendor/leaflet.locatecontrol/L.Control.Locate.min.css') }}" />
+<script src="{{ asset_url('/vendor/leaflet.locatecontrol/L.Control.Locate.min.js') }}" charset="utf-8"></script>
 <script src="{{ asset_url('/tile-layer.js') }}"></script>
 
 {{ filters.head() }}

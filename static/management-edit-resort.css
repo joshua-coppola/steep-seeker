@@ -59,10 +59,64 @@
     gap: .25rem;
 }
 
+/* every box typed into on the management pages, with the look of the
+   public search bar (search.css) and /compare's picker (compare.css) --
+   border, corners, colors -- but sized to this page: its 16px text, and
+   the 31px height of its .button-cta buttons, so a box and the button
+   beside it line up. This file is loaded by all three management pages,
+   so the rule covers them all, including the map sheet's lift form
+   (interactive-map.js) */
+input[type="search"],
+input[type="text"],
+input[type="number"],
+input[type="url"] {
+    box-sizing: border-box;
+    height: 31px;
+    padding: 0 8px;
+    border-radius: 4px;
+    border: 2px solid var(--color-secondary);
+    background-color: transparent;
+    color: var(--color-primary);
+    font: inherit;
+    font-size: 1rem;
+}
+
+input[type="search"]::placeholder,
+input[type="text"]::placeholder,
+input[type="url"]::placeholder {
+    color: var(--color-tertiary);
+}
+
+input[type="number"]:disabled {
+    opacity: 0.5;
+}
+
 /* the lift form's seats/riders-per-hour boxes (interactive-map.js) only
    need room for a few digits */
 .number-group input {
-    width: 5em;
+    width: 6em;
+}
+
+/* text boxes fill what their row's button (and checkbox) leave, wrapping
+   below them only when the pane is too narrow for a usable box */
+.search-form > input[type="search"] {
+    flex: 1 1 10em;
+    min-width: 0;
+}
+
+.search-error {
+    color: red;
+}
+
+.refresh-status {
+    padding: .5rem .75rem;
+    border-left: 4px solid green;
+    background: #eef7ee;
+}
+
+.refresh-status-failed {
+    border-left-color: red;
+    background: #fbeeee;
 }
 
 #refresh {
@@ -97,7 +151,7 @@
 }
 
 #map_size {
-    width: 4rem;
+    width: 6em;
 }
 
 .delete-mode-btn.active {
@@ -209,4 +263,62 @@ input[type="file"]::-webkit-file-upload-button {
 
 @media (prefers-reduced-motion: reduce) {
     #processing-overlay .spinner { animation-duration: 2s; }
+}
+
+/* the sidebar's blacklisted-items list: each id with its Un-blacklist
+   button pushed to the row's right end */
+.blacklist-section li {
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+}
+
+.blacklist-note {
+    color: var(--color-tertiary);
+    padding-bottom: 0;
+}
+
+/* the Bulk Operations page's main panel (the rating discrepancies table),
+   filling the space right of the sidebar where the edit page has its map
+   (same offsets as #map above) and scrolling on its own */
+.management-main {
+    position: fixed;
+    top: calc(140px + 1rem);
+    left: 432px;
+    right: 16px;
+    bottom: 16px;
+    overflow: auto;
+    padding: 16px 24px;
+}
+
+.management-main > * {
+    margin-bottom: 16px;
+}
+
+/* map_shared.css rules off each .map-pane > div (the sidebar's sections);
+   here those divs are the pager and table, which don't need a divider */
+.management-main > div {
+    border-bottom: none;
+}
+
+/* titled like the public pages (panes.css's .desktop-title: a 3rem h1,
+   24px above the content), over map_shared.css's smaller .map-pane h1 */
+.management-main h1 {
+    font-size: 3rem;
+    margin-bottom: 24px;
+}
+
+/* the tiers-apart summary above the discrepancies: the same table look,
+   but a size down, and as narrow as its numbers */
+.agreement-table table {
+    width: auto;
+    font-size: 1rem;
+}
+
+.agreement-table th {
+    font-size: 1.1rem;
+}
+
+.agreement-table td:not(:first-child) {
+    text-align: right;
 }

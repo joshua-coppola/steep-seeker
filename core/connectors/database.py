@@ -29,6 +29,20 @@ def cursor(db_path: str = DATABASE_PATH, dict_cursor: bool = True):
         conn.close()
 
 
+@contextmanager
+def reuse_cursor(cur: sqlite3.Connection | None, db_path: str = DATABASE_PATH):
+    """
+    Yields cur if the caller already has a connection open (so a batch of
+    writes shares its single transaction and commit), otherwise opens one
+    the same way cursor() does.
+    """
+    if cur is not None:
+        yield cur
+    else:
+        with cursor(db_path) as new_cur:
+            yield new_cur
+
+
 def db_id(value):
     """
     Normalizes a mountain_id for use as a SQL bind parameter: sqlite3 can't
